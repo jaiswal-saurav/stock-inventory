@@ -44,6 +44,10 @@ export default defineConfig((ctx) => {
       // https://v2.quasar.dev/quasar-cli-vite/page-routing-with-vue-router#filename-based-routing
       filenameBasedRouting: false,
 
+      // The spec requires Vue Options API components (data/computed/methods).
+      // Quasar CLI turns Options API support off by default, so switch it on.
+      vueOptionsAPI: true,
+
       vueRouterMode: 'history', // available values: 'hash', 'history'
       // vueRouterBase,
 
@@ -91,7 +95,20 @@ export default defineConfig((ctx) => {
 
     // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
     framework: {
-      config: {},
+      config: {
+        // Keep in sync with tailwind.config.js colors
+        brand: {
+          primary: '#2547ea',
+          secondary: '#0b1220',
+          accent: '#7c3aed',
+          dark: '#0b1220',
+          positive: '#12b76a',
+          negative: '#f04438',
+          info: '#2e90fa',
+          warning: '#f79009'
+        },
+        notify: { position: 'top-right', timeout: 3000 }
+      },
 
       // iconSet: 'material-icons', // Quasar icon set
       // lang: 'en-US', // Quasar language pack

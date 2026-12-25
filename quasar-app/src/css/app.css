@@ -1,3 +1,130 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Tailwind's preflight is disabled (Quasar has its own base). Keep the one rule
+   Tailwind border utilities rely on. */
+*, ::before, ::after {
+  border-width: 0;
+  border-style: solid;
+  border-color: #e4e7ec;
+}
+
+body {
+  background: #f5f7fb;
+  color: #101828;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Surfaces */
+  .si-card {
+    @apply tw-bg-white tw-rounded-card tw-shadow-card tw-border tw-border-slate-200/70;
+  }
+  .si-card-hover {
+    @apply tw-transition tw-duration-200 hover:tw-shadow-raised hover:-tw-translate-y-0.5;
+  }
+  .si-section-title {
+    @apply tw-text-[15px] tw-font-semibold tw-text-slate-900;
+  }
+  .si-muted {
+    @apply tw-text-slate-500;
+  }
+  /* Small uppercase label above values */
+  .si-eyebrow {
+    @apply tw-text-[11px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-500;
+  }
+}
+
+/* ---- Quasar refinements for the SaaS look ---- */
+
+/* Inputs: soft rounded outlines */
+.si-field.q-field--outlined .q-field__control {
+  border-radius: 10px;
+  background: #fff;
+}
+.si-field.q-field--outlined .q-field__control:before {
+  border-color: #d0d5dd;
+}
+.si-field.q-field--outlined.q-field--highlighted .q-field__control:after {
+  border-width: 1.5px;
+}
+
+/* Buttons */
+.q-btn.si-btn {
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.q-btn.si-btn-primary {
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* Data tables: flat and readable */
+.si-table.q-table__card {
+  box-shadow: none;
+  background: transparent;
+}
+.si-table .q-table thead tr {
+  background: #f9fafb;
+}
+.si-table .q-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475467;
+  text-transform: none;
+}
+.si-table .q-table tbody td {
+  font-size: 13.5px;
+  color: #101828;
+  height: 56px;
+}
+.si-table .q-table tbody tr:hover > td {
+  background: #f8faff;
+}
+.si-table .q-table__bottom {
+  border-top: 1px solid #eaecf0;
+  color: #475467;
+}
+
+/* Dialogs */
+.si-dialog {
+  border-radius: 18px !important;
+  box-shadow: 0 24px 48px -12px rgba(16, 24, 40, 0.25) !important;
+}
+
+/* Sidebar */
+.si-nav-item {
+  border-radius: 10px;
+  margin: 2px 10px;
+  min-height: 40px;
+  color: #c5cbe0;
+  font-size: 14px;
+}
+.si-nav-item .q-item__section--avatar {
+  min-width: 32px;
+  color: #8a93b2;
+}
+.si-nav-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.si-nav-item.q-router-link--active {
+  background: linear-gradient(90deg, #2547ea 0%, #3b65f5 100%);
+  color: #fff;
+  box-shadow: 0 6px 16px -6px rgba(37, 71, 234, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+.si-nav-item.q-router-link--active .q-item__section--avatar {
+  color: #fff;
+}
+
+/* 3D stat tiles */
+.si-tilt {
+  transform-style: preserve-3d;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.si-tilt:hover {
+  transform: perspective(900px) rotateX(3deg) rotateY(-3deg) translateY(-3px);
+  box-shadow: 0 18px 32px -14px rgba(16, 24, 40, 0.28);
+}

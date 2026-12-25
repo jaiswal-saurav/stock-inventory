@@ -1,41 +1,70 @@
-import { defineStore } from "pinia";
-import axios from "axios";
+import { defineStore, acceptHMRUpdate } from 'pinia'
+import { api } from '@/boot/axios'
 
-export const authStore = defineStore("auth", {
+/**
+ * Signed-in user, their business and permissions.
+ * The server is authoritative: permissions here only decide what the UI shows;
+ * every API endpoint checks them again.
+ */
+export const useAuthStore = defineStore('auth', {
   state: () => ({
-    session: {
-      user_id: "",
-      email: "",
-      first_name: "",
-      last_name: "",
-      privilege: "",
-      is_first_login: "",
-      is_active: "",
-      last_login: "",
-    },
+    user: null,
+    loaded: false
   }),
-  getters: {},
+
+  getters: {
+    isAuthenticated: state => !!state.user,
+    permissions: state => new Set(state.user?.permissions || []),
+    business: state => state.user?.business || null,
+    displayName: state => state.user?.full_name || state.user?.email || '',
+    initials: state => {
+      const name = state.user?.full_name || state.user?.email || ''
+      return name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0].toUpperCase()).join('')
+    }
+  },
 
   actions: {
-    setLoginSession(data) {
-      this.session.user_id = data.user_id;
-      this.session.email = data.email;
-      this.session.first_name = data.first_name;
-      this.session.last_name = data.last_name;
-      this.session.privilege = data.privilege;
-      this.session.is_first_login = data.is_first_login;
-      this.session.is_active = data.is_active;
-      this.session.last_login = data.last_login;
+    /** True if the user has ANY of the given permission codes. */
+    can (...codes) {
+      const perms = this.permissions
+      return codes.flat().some(code => perms.has(code))
     },
-    destroyLoginSession() {
-      this.session.user_id = "";
-      this.session.email = "";
-      this.session.first_name = "";
-      this.session.last_name = "";
-      this.session.privilege = "";
-      this.session.is_first_login = "";
-      this.session.is_active = "";
-      this.session.last_login = "";
+
+    async fetchMe () {
+      try {
+        const { data } = await api.get('/auth/me')
+        this.user = data.data
+      } catch (err) {
+        if (err.status !== 401) throw err
+        this.user = null
+      } finally {
+        this.loaded = true
+      }
+      return this.user
     },
-  },
-});
+
+    async login ({ email, password, rememberMe }) {
+      const { data } = await api.post('/auth/login', { email, password, remember_me: rememberMe })
+      this.user = data.data
+      this.loaded = true
+      return this.user
+    },
+
+    async logout () {
+      try {
+        await api.post('/auth/logout')
+      } finally {
+        this.clear()
+      }
+    },
+
+    clear () {
+      this.user = null
+      this.loaded = true
+    }
+  }
+})
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useAuthStore, import.meta.hot))
+}

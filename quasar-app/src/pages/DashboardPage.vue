@@ -1,0 +1,131 @@
+<template>
+  <q-page class="tw-p-6 lg:tw-p-8 tw-max-w-[1400px] tw-mx-auto">
+    <PageHeader :title="greeting" :subtitle="subtitle" />
+
+    <!-- KPI tiles -->
+    <div v-if="authStore.can('users.view')" class="tw-grid tw-gap-5 sm:tw-grid-cols-2 xl:tw-grid-cols-4">
+      <StatCard label="Team members" :value="stats.total" :loading="loading" icon="group"
+                hint="All user accounts" :to="{ name: 'users' }" />
+      <StatCard label="Active" :value="stats.active" :loading="loading" icon="verified_user"
+                color="#12b76a" shade="#027a48" hint="Can sign in"
+                :to="{ name: 'users', query: { is_active: 'true' } }" />
+      <StatCard label="Deactivated" :value="stats.inactive" :loading="loading" icon="person_off"
+                color="#f79009" shade="#b54708" hint="Blocked from signing in"
+                :to="{ name: 'users', query: { is_active: 'false' } }" />
+      <StatCard label="Roles" :value="stats.roles" :loading="loading" icon="admin_panel_settings"
+                color="#7c3aed" shade="#5b21b6" hint="Built-in and custom" :to="{ name: 'roles' }" />
+    </div>
+
+    <div class="tw-grid tw-gap-5 lg:tw-grid-cols-3 tw-mt-6">
+      <!-- Rollout -->
+      <div class="si-card tw-p-6 lg:tw-col-span-2">
+        <div class="tw-flex tw-items-center tw-justify-between">
+          <div>
+            <div class="si-section-title">Rollout plan</div>
+            <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
+          </div>
+          <StatusBadge label="Phase 1 live" tone="success" />
+        </div>
+        <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
+          <div class="tw-flex tw-items-center tw-gap-3 tw-p-3 tw-rounded-xl tw-bg-emerald-50/60 tw-ring-1 tw-ring-emerald-600/10">
+            <div class="tw-h-9 tw-w-9 tw-rounded-lg tw-bg-emerald-500 tw-text-white tw-flex tw-items-center tw-justify-center tw-shadow-bevel">
+              <q-icon name="check" size="20px" />
+            </div>
+            <div class="tw-min-w-0">
+              <div class="tw-text-sm tw-font-medium tw-text-slate-800">Users, roles & settings</div>
+              <div class="tw-text-xs tw-text-emerald-700">Phase 1 · Live</div>
+            </div>
+          </div>
+          <div v-for="m in upcoming" :key="m.phase"
+               class="tw-flex tw-items-center tw-gap-3 tw-p-3 tw-rounded-xl tw-bg-slate-50 tw-ring-1 tw-ring-slate-200/80">
+            <div class="tw-h-9 tw-w-9 tw-rounded-lg tw-bg-white tw-text-slate-500 tw-flex tw-items-center tw-justify-center tw-shadow-card">
+              <q-icon :name="m.icon" size="20px" />
+            </div>
+            <div class="tw-min-w-0">
+              <div class="tw-text-sm tw-font-medium tw-text-slate-700">{{ m.label }}</div>
+              <div class="tw-text-xs si-muted">Phase {{ m.phase }} · Planned</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick actions -->
+      <div class="si-card tw-p-6">
+        <div class="si-section-title">Quick actions</div>
+        <div class="tw-mt-4 tw-flex tw-flex-col tw-gap-2">
+          <router-link v-for="a in quickActions" :key="a.label" :to="a.to"
+                       class="si-card-hover tw-flex tw-items-center tw-gap-3 tw-p-3 tw-rounded-xl tw-ring-1 tw-ring-slate-200/80 tw-no-underline tw-text-slate-800 tw-bg-white">
+            <div class="tw-h-9 tw-w-9 tw-rounded-lg tw-bg-brand-50 tw-text-brand-600 tw-flex tw-items-center tw-justify-center">
+              <q-icon :name="a.icon" size="20px" />
+            </div>
+            <div class="tw-flex-1 tw-text-sm tw-font-medium">{{ a.label }}</div>
+            <q-icon name="arrow_forward" size="18px" class="tw-text-slate-400" />
+          </router-link>
+          <div v-if="!quickActions.length" class="tw-text-sm si-muted">No actions available for your role yet.</div>
+        </div>
+      </div>
+    </div>
+  </q-page>
+</template>
+
+<script>
+import { mapStores } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
+import { api, notifyError } from '@/boot/axios'
+import { UPCOMING_MODULES } from '@/config/navigation'
+import PageHeader from '@/components/PageHeader.vue'
+import StatCard from '@/components/StatCard.vue'
+import StatusBadge from '@/components/StatusBadge.vue'
+
+export default {
+  name: 'DashboardPage',
+  components: { PageHeader, StatCard, StatusBadge },
+
+  data () {
+    return {
+      loading: false,
+      stats: { total: '—', active: '—', inactive: '—', roles: '—' },
+      upcoming: UPCOMING_MODULES
+    }
+  },
+
+  computed: {
+    ...mapStores(useAuthStore),
+    greeting () {
+      const hour = Number(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }).format(new Date()))
+      const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+      const first = this.authStore.user?.first_name
+      return first ? `${part}, ${first}` : part
+    },
+    subtitle () {
+      return this.authStore.business ? `Here's what's happening at ${this.authStore.business.name}.` : ''
+    },
+    quickActions () {
+      const can = (...c) => this.authStore.can(...c)
+      return [
+        can('users.manage') && { label: 'Add a team member', icon: 'person_add', to: { name: 'users', query: { new: '1' } } },
+        can('roles.view') && { label: 'Review roles & permissions', icon: 'admin_panel_settings', to: { name: 'roles' } },
+        can('business.settings.view') && { label: 'Business profile & numbering', icon: 'storefront', to: { name: 'business-settings' } }
+      ].filter(Boolean)
+    }
+  },
+
+  mounted () {
+    if (this.authStore.can('users.view')) this.loadStats()
+  },
+
+  methods: {
+    async loadStats () {
+      this.loading = true
+      try {
+        const { data } = await api.get('/users/stats')
+        this.stats = data.data
+      } catch (err) {
+        notifyError(err)
+      } finally {
+        this.loading = false
+      }
+    }
+  }
+}
+</script>

@@ -1,153 +1,133 @@
 <template>
-  <q-layout view="lHh Lpr lFf">
+  <q-layout>
     <q-page-container>
-      <q-page class="tw-bg-white">
-        <div class="tw-h-screen tw-w-screen tw-flex tw-items-center tw-justify-center tw-bg-gray-100">
-          <div class="tw-flex tw-w-full tw-h-full tw-bg-white">
-            <!-- Brand panel (hidden on small screens) -->
-            <div
-              class="tw-w-3/4 tw-hidden md:tw-flex tw-flex-col tw-items-center tw-justify-center tw-bg-gradient-to-br tw-from-[#081226] tw-to-blue-700 tw-text-white"
-            >
-              <q-icon name="inventory_2" size="96px" />
-              <h1 class="tw-text-4xl tw-font-extrabold tw-mt-6">StockInvoice</h1>
-              <p class="tw-text-lg tw-text-white/70 tw-mt-2">Inventory &amp; invoicing, in one place</p>
-            </div>
+      <q-page class="tw-min-h-screen tw-flex">
+        <!-- Brand panel -->
+        <div class="tw-hidden lg:tw-flex tw-w-[54%] tw-relative tw-overflow-hidden tw-flex-col tw-justify-between tw-p-12 tw-text-white"
+             style="background: radial-gradient(1200px 600px at 10% 10%, #2547ea 0%, #0b1220 60%)">
+          <!-- floating 3D tiles -->
+          <div class="si-float tw-absolute tw-right-16 tw-top-28 tw-h-40 tw-w-40 tw-rounded-[28px] tw-rotate-12 tw-opacity-90"
+               style="background: linear-gradient(145deg, rgba(255,255,255,0.18), rgba(255,255,255,0.02)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.3), 0 30px 60px -20px rgba(0,0,0,0.5); backdrop-filter: blur(6px)" />
+          <div class="si-float-slow tw-absolute tw-right-52 tw-bottom-40 tw-h-24 tw-w-24 tw-rounded-[20px] -tw-rotate-6"
+               style="background: linear-gradient(145deg, #608bfa, #1d35d7); box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 24px 40px -16px #1d35d7" />
 
-            <div class="tw-w-full md:tw-w-1/2 tw-flex tw-items-center tw-justify-center tw-p-10">
-              <form class="tw-w-full tw-max-w-md tw-bg-white" @submit.prevent="login">
-                <div class="tw-text-center">
-                  <q-icon name="inventory_2" size="56px" class="tw-text-blue-600 tw-mb-4" />
-                  <h2 class="tw-text-3xl tw-font-extrabold tw-text-gray-800">Log In</h2>
-                  <p class="tw-text-gray-500 tw-mt-2">Sign in to your account</p>
-                </div>
-                <div class="tw-mt-8">
-                  <div class="tw-mb-6">
-                    <label class="tw-block tw-text-gray-700 tw-font-semibold">Email</label>
-                    <div
-                      class="tw-flex tw-items-center tw-border tw-rounded-lg tw-bg-gray-50 focus-within:tw-ring-2 focus-within:tw-ring-blue-500 tw-px-3 tw-py-2"
-                    >
-                      <q-icon name="mail" class="tw-text-gray-500" />
-                      <input
-                        v-model="email"
-                        type="email"
-                        autocomplete="username"
-                        class="tw-w-full tw-ml-3 tw-bg-transparent tw-outline-none"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div class="tw-mb-6">
-                    <label class="tw-block tw-text-gray-700 tw-font-semibold">Password</label>
-                    <div
-                      class="tw-flex tw-items-center tw-border tw-rounded-lg tw-bg-gray-50 focus-within:tw-ring-2 focus-within:tw-ring-blue-500 tw-px-3 tw-py-2"
-                    >
-                      <q-icon name="lock" class="tw-text-gray-500" />
-                      <input
-                        v-model="password"
-                        type="password"
-                        autocomplete="current-password"
-                        class="tw-w-full tw-ml-3 tw-bg-transparent tw-outline-none"
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div class="tw-flex tw-justify-between tw-items-center tw-mb-6">
-                    <label class="tw-flex tw-items-center tw-cursor-pointer">
-                      <input v-model="rememberMe" type="checkbox" class="tw-h-5 tw-w-5 tw-accent-blue-600" />
-                      <span class="tw-ml-2 tw-text-gray-600">Remember me</span>
-                    </label>
-                    <a
-                      href="javascript:void(0)"
-                      class="tw-text-blue-700 tw-font-medium tw-no-underline hover:tw-underline"
-                      @click="openForgotPassword"
-                    >Forgotten password?</a>
-                  </div>
-                  <button
-                    type="submit"
-                    :disabled="loading"
-                    class="tw-w-full tw-mt-4 tw-px-5 tw-py-3 tw-text-white tw-bg-blue-600 tw-font-bold tw-rounded-lg hover:tw-bg-blue-700 disabled:tw-opacity-60"
-                  >
-                    {{ loading ? 'Signing In…' : 'Sign In' }}
-                  </button>
-                </div>
-              </form>
+          <div class="tw-flex tw-items-center tw-gap-3 tw-relative">
+            <div class="tw-h-11 tw-w-11 tw-rounded-2xl tw-flex tw-items-center tw-justify-center tw-shadow-bevel tw-bg-white/10 tw-ring-1 tw-ring-white/20">
+              <q-icon name="inventory_2" size="24px" />
             </div>
+            <div class="tw-text-lg tw-font-bold tw-tracking-tight">Stock Inventory</div>
+          </div>
+
+          <div class="tw-relative tw-max-w-md">
+            <h1 class="tw-m-0 tw-text-4xl tw-font-bold tw-leading-tight tw-tracking-tight">
+              Bundles, billing and stock — in one place.
+            </h1>
+            <p class="tw-mt-4 tw-text-base tw-text-white/70 tw-leading-relaxed">
+              Scan a bundle, bill the pieces, and keep every stock movement and payment accounted for.
+              Runs on your shop's own network, even without internet.
+            </p>
+            <div class="tw-mt-8 tw-flex tw-gap-6 tw-text-sm tw-text-white/80">
+              <div class="tw-flex tw-items-center tw-gap-2"><q-icon name="qr_code_2" size="20px" /> QR per bundle</div>
+              <div class="tw-flex tw-items-center tw-gap-2"><q-icon name="wifi_off" size="20px" /> Works offline</div>
+              <div class="tw-flex tw-items-center tw-gap-2"><q-icon name="lock" size="20px" /> Role-based access</div>
+            </div>
+          </div>
+
+          <div class="tw-relative tw-text-xs tw-text-white/50">© {{ year }} Trebots · Web &amp; Tech Studio</div>
+        </div>
+
+        <!-- Form -->
+        <div class="tw-flex-1 tw-flex tw-items-center tw-justify-center tw-p-6 sm:tw-p-12 tw-bg-[#f5f7fb]">
+          <div class="si-card tw-w-full tw-max-w-[420px] tw-p-8 sm:tw-p-10 tw-shadow-raised">
+            <div class="lg:tw-hidden tw-flex tw-items-center tw-gap-2 tw-mb-6">
+              <q-icon name="inventory_2" size="26px" color="primary" />
+              <span class="tw-font-bold tw-text-lg">Stock Inventory</span>
+            </div>
+            <h2 class="tw-m-0 tw-text-2xl tw-font-bold tw-text-slate-900 tw-tracking-tight">Welcome back</h2>
+            <p class="tw-m-0 tw-mt-1 tw-text-sm si-muted">Sign in to your account to continue.</p>
+
+            <q-form class="tw-mt-8 tw-flex tw-flex-col tw-gap-4" @submit="submit">
+              <div>
+                <label class="tw-block tw-text-sm tw-font-medium tw-text-slate-700 tw-mb-1.5" for="email">Email</label>
+                <q-input
+                  for="email"
+                  v-model="email"
+                  class="si-field"
+                  outlined
+                  type="email"
+                  autocomplete="username"
+                  autofocus
+                  placeholder="you@shop.com"
+                  :error="!!errors.email"
+                  :error-message="errors.email"
+                  hide-bottom-space
+                >
+                  <template #prepend><q-icon name="mail_outline" size="20px" class="tw-text-slate-400" /></template>
+                </q-input>
+              </div>
+              <div>
+                <label class="tw-block tw-text-sm tw-font-medium tw-text-slate-700 tw-mb-1.5" for="password">Password</label>
+                <q-input
+                  for="password"
+                  v-model="password"
+                  class="si-field"
+                  outlined
+                  :type="showPassword ? 'text' : 'password'"
+                  autocomplete="current-password"
+                  placeholder="••••••••"
+                  :error="!!errors.password"
+                  :error-message="errors.password"
+                  hide-bottom-space
+                >
+                  <template #prepend><q-icon name="lock_outline" size="20px" class="tw-text-slate-400" /></template>
+                  <template #append>
+                    <q-icon :name="showPassword ? 'visibility_off' : 'visibility'" size="20px"
+                            class="tw-cursor-pointer tw-text-slate-400" @click="showPassword = !showPassword" />
+                  </template>
+                </q-input>
+              </div>
+
+              <div class="tw-flex tw-items-center tw-justify-between">
+                <q-checkbox v-model="rememberMe" dense label="Remember me" class="tw-text-sm tw-text-slate-600" />
+                <a href="javascript:void(0)" class="tw-text-sm tw-font-medium tw-text-brand-600 tw-no-underline hover:tw-underline"
+                   @click="forgotOpen = true">Forgot password?</a>
+              </div>
+
+              <q-banner v-if="formError" dense class="tw-rounded-control tw-bg-red-50 tw-text-red-700 tw-text-sm">
+                <template #avatar><q-icon name="error_outline" color="negative" /></template>
+                {{ formError }}
+              </q-banner>
+
+              <q-btn
+                type="submit"
+                color="primary"
+                unelevated
+                no-caps
+                class="si-btn si-btn-primary tw-h-11 tw-mt-2 tw-text-[15px]"
+                label="Sign in"
+                :loading="loading"
+              />
+            </q-form>
           </div>
         </div>
 
-        <!-- Forgot password: 1) email -> 2) OTP -> 3) new password -->
-        <q-dialog v-model="fp.open" persistent>
-          <q-card flat style="width: 520px; max-width: 92vw; border-radius: 25px !important">
-            <form class="tw-flex tw-flex-col tw-justify-between tw-h-full tw-p-[20px]" @submit.prevent="fpSubmit">
+        <q-dialog v-model="forgotOpen">
+          <q-card class="si-dialog tw-w-[420px] tw-max-w-[92vw] tw-p-2">
+            <q-card-section class="tw-flex tw-items-start tw-gap-4">
+              <div class="tw-h-11 tw-w-11 tw-shrink-0 tw-rounded-xl tw-bg-brand-50 tw-flex tw-items-center tw-justify-center">
+                <q-icon name="key" color="primary" size="22px" />
+              </div>
               <div>
-                <div class="tw-flex tw-items-center tw-justify-between tw-mb-2">
-                  <span class="tw-font-[600] tw-text-[16px] tw-text-[#0F172A]">Forgot Password</span>
-                  <q-icon name="close" size="sm" class="cursor-pointer" @click="fp.open = false" />
-                </div>
-                <p class="tw-text-sm tw-text-gray-500">{{ fpHint }}</p>
-
-                <div class="tw-mt-[20px]">
-                  <div class="tw-font-[500] tw-text-[12px] tw-text-[#414651CC] tw-mb-[4px]">Email<sup>*</sup></div>
-                  <q-input
-                    v-model="fp.email"
-                    type="email"
-                    :disable="fp.step !== 'email'"
-                    class="tw-w-full tw-bg-[#FFFFFFCC] tw-border tw-border-[#D5D7DA] tw-rounded-[8px] tw-px-2"
-                    dense borderless autofocus placeholder="Enter Email"
-                  />
-                </div>
-
-                <div v-if="fp.step === 'otp'" class="tw-mt-[20px]">
-                  <div class="tw-font-[500] tw-text-[12px] tw-text-[#414651CC] tw-mb-[4px]">Email OTP<sup>*</sup></div>
-                  <q-input
-                    v-model="fp.otp"
-                    inputmode="numeric"
-                    maxlength="6"
-                    class="tw-w-full tw-bg-[#FFFFFFCC] tw-border tw-border-[#D5D7DA] tw-rounded-[8px] tw-px-2"
-                    dense borderless autofocus placeholder="6-digit code"
-                  />
-                  <a href="javascript:void(0)" class="tw-text-sm tw-text-blue-700 tw-mt-2 tw-inline-block" @click="sendOtp">
-                    Resend code
-                  </a>
-                </div>
-
-                <template v-if="fp.step === 'password'">
-                  <div class="tw-mt-[20px]">
-                    <div class="tw-font-[500] tw-text-[12px] tw-text-[#414651CC] tw-mb-[4px]">New Password<sup>*</sup></div>
-                    <q-input
-                      v-model="fp.newPassword"
-                      type="password"
-                      autocomplete="new-password"
-                      class="tw-w-full tw-bg-[#FFFFFFCC] tw-border tw-border-[#D5D7DA] tw-rounded-[8px] tw-px-2"
-                      dense borderless autofocus placeholder="At least 8 characters"
-                    />
-                  </div>
-                  <div class="tw-mt-[20px]">
-                    <div class="tw-font-[500] tw-text-[12px] tw-text-[#414651CC] tw-mb-[4px]">Confirm Password<sup>*</sup></div>
-                    <q-input
-                      v-model="fp.confirmPassword"
-                      type="password"
-                      autocomplete="new-password"
-                      class="tw-w-full tw-bg-[#FFFFFFCC] tw-border tw-border-[#D5D7DA] tw-rounded-[8px] tw-px-2"
-                      dense borderless placeholder="Confirm Password"
-                    />
-                  </div>
-                </template>
+                <div class="tw-text-lg tw-font-semibold tw-text-slate-900">Forgot your password?</div>
+                <p class="tw-m-0 tw-mt-1 tw-text-sm tw-text-slate-600 tw-leading-relaxed">
+                  Ask the shop owner or an administrator to reset it from
+                  <b>Users</b>. They'll give you a new password to sign in with.
+                </p>
               </div>
-
-              <div class="tw-w-full tw-flex tw-items-center tw-justify-end tw-gap-2 tw-mt-[20px]">
-                <button
-                  type="button"
-                  class="tw-px-4 tw-h-[40px] tw-rounded-[8px] tw-bg-white tw-border tw-border-[#0000001A] tw-text-[16px] tw-text-black"
-                  @click="fp.open = false"
-                >Cancel</button>
-                <button
-                  type="submit"
-                  :disabled="fp.loading"
-                  class="tw-px-4 tw-h-[40px] tw-rounded-[8px] tw-bg-[#081226] tw-text-[16px] tw-text-white disabled:tw-opacity-60"
-                >{{ fpButtonLabel }}</button>
-              </div>
-            </form>
+            </q-card-section>
+            <q-card-actions align="right">
+              <q-btn v-close-popup unelevated color="primary" no-caps class="si-btn" label="Got it" />
+            </q-card-actions>
           </q-card>
         </q-dialog>
       </q-page>
@@ -155,142 +135,71 @@
   </q-layout>
 </template>
 
-<script setup>
-import { ref, reactive, computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { useQuasar } from 'quasar'
-import { axiosInstance } from '@/boot/axios'
-import { authStore } from '@/stores/auth'
+<script>
+import { mapStores } from 'pinia'
+import { useAuthStore } from '@/stores/auth'
 
-const $q = useQuasar()
-const router = useRouter()
-const authstore = authStore()
+export default {
+  name: 'LoginPage',
 
-const email = ref('')
-const password = ref('')
-const rememberMe = ref(false)
-const loading = ref(false)
-
-function notifyError (message) {
-  $q.notify({ message, color: 'red', position: 'top' })
-}
-
-async function login () {
-  if (!email.value || !password.value) {
-    $q.notify({ type: 'negative', message: 'Email and password are required.', position: 'top' })
-    return
-  }
-
-  loading.value = true
-  try {
-    const { data } = await axiosInstance.post('/login/', {
-      email: email.value,
-      password: password.value,
-      remember_me: rememberMe.value
-    })
-    if (data.ok) {
-      authstore.setLoginSession(data.data)
-      $q.notify({ type: 'positive', message: 'Login Successful' })
-      router.push('/')
-    } else {
-      $q.notify({ message: data.error || 'Login failed', color: 'red', position: 'top' })
+  data () {
+    return {
+      email: '',
+      password: '',
+      rememberMe: false,
+      showPassword: false,
+      loading: false,
+      errors: {},
+      formError: '',
+      forgotOpen: false,
+      year: new Date().getFullYear()
     }
-  } catch (err) {
-    $q.notify({ message: err.message, color: 'red', position: 'top' })
-  } finally {
-    loading.value = false
+  },
+
+  computed: {
+    ...mapStores(useAuthStore)
+  },
+
+  methods: {
+    validate () {
+      const errors = {}
+      if (!this.email.trim()) errors.email = 'Enter your email'
+      if (!this.password) errors.password = 'Enter your password'
+      this.errors = errors
+      return !Object.keys(errors).length
+    },
+
+    async submit () {
+      this.formError = ''
+      if (!this.validate()) return
+      this.loading = true
+      try {
+        await this.authStore.login({ email: this.email.trim(), password: this.password, rememberMe: this.rememberMe })
+        const redirect = this.$route.query.redirect
+        this.$router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : { name: 'dashboard' })
+      } catch (err) {
+        if (err.status === 400) this.errors = err.details
+        else this.formError = err.message
+      } finally {
+        this.loading = false
+      }
+    }
   }
-}
-
-// ---- Forgot password ----
-const fp = reactive({
-  open: false,
-  step: 'email', // 'email' | 'otp' | 'password'
-  email: '',
-  otp: '',
-  resetToken: '',
-  newPassword: '',
-  confirmPassword: '',
-  loading: false
-})
-
-const fpHint = computed(() => ({
-  email: "Enter your account email and we'll send you a 6-digit code.",
-  otp: 'Enter the code we emailed you. It expires in 10 minutes.',
-  password: 'Choose a new password.'
-})[fp.step])
-
-const fpButtonLabel = computed(() => {
-  if (fp.loading) return 'Please wait…'
-  return { email: 'Send Code', otp: 'Verify OTP', password: 'Update Password' }[fp.step]
-})
-
-function openForgotPassword () {
-  Object.assign(fp, {
-    open: true,
-    step: 'email',
-    email: email.value,
-    otp: '',
-    resetToken: '',
-    newPassword: '',
-    confirmPassword: '',
-    loading: false
-  })
-}
-
-async function fpRequest (url, payload) {
-  fp.loading = true
-  try {
-    const { data } = await axiosInstance.post(url, payload)
-    if (!data.ok) notifyError(data.error || 'Something went wrong')
-    return data.ok ? data : null
-  } catch (err) {
-    notifyError(err.message)
-    return null
-  } finally {
-    fp.loading = false
-  }
-}
-
-async function sendOtp () {
-  if (!fp.email) return notifyError('Email is required.')
-  const data = await fpRequest('/forgot_password/', { email: fp.email })
-  if (data) {
-    fp.otp = ''
-    fp.step = 'otp'
-    $q.notify({ type: 'positive', message: data.message, position: 'top' })
-  }
-}
-
-async function verifyOtp () {
-  if (!/^\d{6}$/.test(fp.otp)) return notifyError('Enter the 6-digit code.')
-  const data = await fpRequest('/verify_otp/', { email: fp.email, otp: fp.otp })
-  if (data) {
-    fp.resetToken = data.reset_token
-    fp.step = 'password'
-  }
-}
-
-async function updatePassword () {
-  if (fp.newPassword.length < 8) return notifyError('Password must be at least 8 characters.')
-  if (fp.newPassword !== fp.confirmPassword) return notifyError('Passwords do not match.')
-  const data = await fpRequest('/reset_password/', {
-    email: fp.email,
-    reset_token: fp.resetToken,
-    new_password: fp.newPassword
-  })
-  if (data) {
-    fp.open = false
-    email.value = fp.email
-    password.value = ''
-    $q.notify({ type: 'positive', message: 'Password updated. Please sign in.', position: 'top' })
-  }
-}
-
-function fpSubmit () {
-  if (fp.loading) return
-  if (fp.step === 'email') return sendOtp()
-  if (fp.step === 'otp') return verifyOtp()
-  return updatePassword()
 }
 </script>
+
+<style>
+@keyframes si-float {
+  0%, 100% { transform: translateY(0) rotate(12deg); }
+  50% { transform: translateY(-14px) rotate(9deg); }
+}
+@keyframes si-float-slow {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(10px) rotate(-3deg); }
+}
+.si-float { animation: si-float 7s ease-in-out infinite; }
+.si-float-slow { animation: si-float-slow 9s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .si-float, .si-float-slow { animation: none; }
+}
+</style>

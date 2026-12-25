@@ -48,7 +48,7 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | # | Phase | Main deliverables | Exit condition | Blocked by |
 |---|---|---|---|---|
 | **0** | Repository audit | This document. | Architecture and gaps documented. | — |
-| **1** | Foundation | Config from environment file; `api/` modules under `/api/v1` beside `app.py`; Alembic baseline migration; models: businesses, business_settings, users, roles, permissions, user_roles, role_permissions, audit_logs, document_sequences; Argon2id hashing; login rate limit; `auth/login`, `auth/logout`, `auth/me`, `auth/refresh`; RBAC decorator with business scope; standard response/error envelope; list helper; `system/health`, `system/version`; pytest setup. Frontend: convert to Options API; Pinia Options stores (`auth`, `business`, `ui`); central Axios client (normalised errors, request id, idempotency key helper); routes with `meta.permission`; SaaS app shell + design tokens + `ServerTable` + shared components; Users & Roles screens as the first real `ServerTable` screens. | Login, permissions and migrations tested; Users list uses server-side pagination/search/filter end to end. | — (decided, see §4) |
+| **1** ✅ | Foundation | Config from environment file; `api/` modules under `/api/v1` beside `app.py`; Alembic baseline migration; models: businesses, business_settings, users, roles, permissions, user_roles, role_permissions, audit_logs, document_sequences; Argon2id hashing; login rate limit; `auth/login`, `auth/logout`, `auth/me`, `auth/refresh`; RBAC decorator with business scope; standard response/error envelope; list helper; `system/health`, `system/version`; pytest setup. Frontend: convert to Options API; Pinia Options stores (`auth`, `business`, `ui`); central Axios client (normalised errors, request id, idempotency key helper); routes with `meta.permission`; SaaS app shell + design tokens + `ServerTable` + shared components; Users & Roles screens as the first real `ServerTable` screens. | Login, permissions and migrations tested; Users list uses server-side pagination/search/filter end to end. | — (decided, see §4) |
 | **2** | Masters & purchasing | Product categories, products, suppliers, customers, payment methods (CRUD + server tables); purchase drafts with lines (bundle count, pieces/bundle, purchase & selling price per bundle); receive/post purchase creating bundles and stock movements. | Posting 5 × 10-piece bundles creates 5 bundles and 50 available pieces. | Shop Q1, Q7 |
 | **3** | Bundles & QR | Bundle list/detail, opaque QR token, QR label print + reprint log, revoke/replace QR, atomic bundle split with lineage, `GET /scan/{token}`. | QR lookup and split tests pass. | Q1 |
 | **4** | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
@@ -82,3 +82,18 @@ Each phase: plan + files listed before starting → implement → tests → repo
 7. Is supplier payment / supplier ledger tracking needed in release 1?
 8. Is customer credit allowed without an advance payment? Who approves?
 9. Hindi UI, English UI, or both?
+
+---
+
+## 5. Phase status
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 0 | Done 2026-12-25 | This document |
+| 1 | Done 2026-12-25 (branch `phase-1-foundation`) | 35 backend tests pass (`pytest`), incl. API-level permission + business-scope tests and a concurrent document-number test; production frontend build passes; browser walk-through of login, dashboard, users, roles, settings |
+
+Phase 1 notes:
+- Quasar CLI disables Vue's Options API by default; `build.vueOptionsAPI: true` is set in `quasar.config.js`.
+- Tailwind preflight is disabled so it doesn't fight Quasar's base styles.
+- Dev database is `stock_inventory` (the earlier `inventory` database is untouched and no longer used).
+- Next: Phase 2 needs the shop's answers to questions 1 and 7 in §4.
