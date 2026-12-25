@@ -1,5 +1,5 @@
 """Invoices (bills), orders and delivery tracking."""
-from flask import g, jsonify
+from flask import g, jsonify, request
 
 from models import (
     DELIVERY_METHODS, DELIVERY_STATUSES, DOC_TYPES, ORDER_STATUSES, PAYMENT_STATUSES, Customer, Invoice, InvoiceEvent,
@@ -134,8 +134,21 @@ def delete_invoice(invoice_id):
 @require_permission("invoices.confirm")
 @atomic_idempotent
 def confirm_invoice(invoice_id):
+    """Body (all optional): credit_override_reason; payment {amount, payment_method_id, reference_no}."""
+    body = request.get_json(silent=True) or {}
+    if not isinstance(body, dict):
+        raise ValidationError("Request body must be a JSON object")
+    data = Validator(body).string("credit_override_reason", max_length=255).validate()
+    payment = None
+    if body.get("payment"):
+        if not has_permission("payments.create"):
+            raise Forbidden("You can't take payments.")
+        raw = body["payment"] if isinstance(body["payment"], dict) else {}
+        payment = (Validator(raw).decimal("amount", required=True, minimum=0.01, maximum=999999999)
+                   .ref("payment_method_id", required=True).string("reference_no", max_length=50).validate())
     invoice = invoice_service.confirm(g.business_id, g.user, invoice_id, has_permission("prices.override"),
-                                      has_permission("invoices.cancel"))
+                                      has_permission("invoices.cancel"), has_permission("credit.override"),
+                                      data.get("credit_override_reason"), payment)
     return ok(_detail(invoice))
 
 

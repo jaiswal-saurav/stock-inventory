@@ -45,10 +45,14 @@ def update_settings():
          .string("return_prefix", max_length=20)
          .integer("default_invoice_due_days", minimum=0, maximum=365)
          .choice("label_layout", LABEL_LAYOUTS)
-         .decimal("max_staff_discount_percent", minimum=0, maximum=100))
+         .decimal("max_staff_discount_percent", minimum=0, maximum=100)
+         .decimal("opening_cash", minimum=0, maximum=999999999)
+         .date("cash_start_date"))
     resolve_state(v)
     if v.clean.get("timezone") and v.clean["timezone"] not in available_timezones():
         v.errors["timezone"] = "Unknown timezone"
+    if "opening_cash" in v.clean and v.clean["opening_cash"] is None:
+        v.errors["opening_cash"] = "This field is required"
     if "max_staff_discount_percent" in v.clean and v.clean["max_staff_discount_percent"] is None:
         v.errors["max_staff_discount_percent"] = "This field is required"
     for field in ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix", "return_prefix"):

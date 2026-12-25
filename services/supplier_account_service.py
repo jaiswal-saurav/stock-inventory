@@ -6,7 +6,7 @@ from sqlalchemy import func
 from models import PaymentMethod, Purchase, Supplier, SupplierAllocation, SupplierLedgerEntry, SupplierPayment, db, utcnow
 from utils.http import BusinessRuleError, Conflict, NotFound, ValidationError
 
-from . import audit
+from . import audit, cash_service
 from .catalog_service import _iso
 from .clock import business_today
 from .sequences import next_number
@@ -261,6 +261,7 @@ def create_payment(business_id, actor, data):
     if method is None or not method.is_active:
         raise ValidationError("Choose an active payment method.", {"payment_method_id": "Choose a valid payment method"})
 
+    cash_service.ensure_day_open(business_id, data["payment_date"], method)
     lock_supplier(business_id, supplier.id)
     payment = SupplierPayment(
         business_id=business_id, number=next_number(business_id, "supplier_payment"), supplier_id=supplier.id,
@@ -292,6 +293,7 @@ def reverse_payment(business_id, actor, payment_id, reason):
         raise Conflict("This payment was already reversed.", code="already_reversed")
     if not reason:
         raise BusinessRuleError("Give a reason for the reversal.")
+    cash_service.ensure_day_open(business_id, business_today(business_id), payment.payment_method)
     lock_supplier(business_id, payment.supplier_id)
     payment.status = "reversed"
     payment.reversed_at = utcnow()

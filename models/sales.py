@@ -80,6 +80,9 @@ class Invoice(BusinessScopedMixin, BaseModel):
     # Rate changes or discounts above the staff limit need prices.override and a reason.
     override_reason = db.Column(db.String(255))
     override_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    # Confirmed although it took the customer over their credit limit (Phase 6).
+    credit_override_reason = db.Column(db.String(255))
+    credit_override_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
 
     delivery_method = db.Column(db.String(12))
     transporter = db.Column(db.String(150))
@@ -111,6 +114,7 @@ class Invoice(BusinessScopedMixin, BaseModel):
     dispatched_by = db.relationship("User", foreign_keys=[dispatched_by_id])
     cancelled_by = db.relationship("User", foreign_keys=[cancelled_by_id])
     override_by = db.relationship("User", foreign_keys=[override_by_id])
+    credit_override_by = db.relationship("User", foreign_keys=[credit_override_by_id])
 
 
 class InvoiceLine(BusinessScopedMixin, BaseModel):

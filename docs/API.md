@@ -94,13 +94,13 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size), `max_staff_discount_percent` (billing discount limit without a price override, 0–100). |
-| PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. |
+| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size), `max_staff_discount_percent` (billing discount limit without a price override, 0–100), `opening_cash` and `cash_start_date` (cash book start). |
+| PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. `opening_cash` / `cash_start_date` can't change once any day is closed (400). |
 | GET | `/payment-methods` | signed in | `?is_active`. Cash, UPI, Bank transfer and Cheque are created with every business. |
 | POST | `/payment-methods` | `business.settings.manage` | `{name, kind}`; kind: cash, upi, bank, cheque, card, other. |
 | PATCH | `/payment-methods/{id}` | `business.settings.manage` | name, kind, is_active, sort_order. |
 | GET | `/meta/states` | signed in | GST state codes and names. |
-| GET | `/dashboard/summary` | `dashboard.view` | KPI blocks, each only if the user may see that module: `stock`, `inventory`, `purchases`, `payable`, `sales` (`today_bills`, `today_total` of confirmed bills dated today, `drafts`), `orders` (`to_dispatch`, `in_transit`), `users`. `stock.low_stock` counts active products at or below their reorder level. |
+| GET | `/dashboard/summary` | `dashboard.view` | KPI blocks, each only if the user may see that module: `stock`, `inventory`, `purchases`, `payable`, `sales` (`today_bills`, `today_total` of confirmed bills dated today, `drafts`), `orders` (`to_dispatch`, `in_transit`), `receivables` (`total`, `overdue`, `overdue_customers`; `ledger.view`), `collections` (`today`, `cash`, `online`; `payments.view`), `cash` (`in_hand`, `unclosed_day`; `cashbook.view`), `returns` (`to_inspect`, `to_approve`; `returns.view`), `users`. `stock.low_stock` counts active products at or below their reorder level. |
 
 ### Products & categories
 
@@ -223,7 +223,7 @@ supplier returns and a negative opening balance are *credits*. Allocations link 
 | POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?, allocations?: [{bill_id, amount}]}`. Number `SP-00001`. Future dates rejected. `allocations` settles the chosen bills first (400 for a bill twice, a bill that isn't this supplier's open bill, more than its outstanding, or more than the payment); the rest goes oldest first. Returns the payment with `allocations` and `unallocated`. |
 | POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. The bills it settled reopen. |
 
-`stock_movements`, `supplier_ledger_entries`, `qr_print_logs` and `invoice_events` are append-only: a database trigger rejects UPDATE and DELETE.
+`stock_movements`, `supplier_ledger_entries`, `customer_ledger_entries`, `qr_print_logs` and `invoice_events` are append-only: a database trigger rejects UPDATE and DELETE.
 
 ### Billing (invoices) and orders
 
@@ -231,7 +231,7 @@ Phase 5. One invoice row is also the customer's **order**, with three separate s
 
 - `order_status`: `draft → confirmed → processing → completed`, or `cancelled`.
 - `delivery_status`: `in_shop → ready_for_dispatch → dispatched → on_the_way → reached_destination → delivered`, or `failed_returned`.
-- `payment_status`: `unpaid | partially_paid | paid | overpaid` (kept up to date by payments in Phase 6; always `unpaid` for now).
+- `payment_status`: `unpaid | partially_paid | paid` with `amount_paid` / `balance_due`, kept up to date from receipts, advances and credit notes (Phase 6). A cancelled bill is `unpaid` with 0 paid.
 
 **Bill types** (`doc_type`): `tax_invoice` (GST, numbered from the invoice prefix, e.g. `INV-00001`) and `estimate`
 (no GST, not a tax document, own series `EST-00001`). Numbers are given on confirmation; a draft has none.
@@ -262,10 +262,10 @@ After dispatch, corrections go through returns / credit notes (Phase 6).
 |---|---|---|---|
 | GET | `/invoices` | `invoices.view` | `?q&doc_type&order_status&delivery_status&payment_status&customer_id&date_from&date_to`; statuses accept a comma list. Sort `invoice_date, number, total, customer, order_status, delivery_status, created_at`. `q` matches number, customer name / code / phone, LR / tracking no., transporter. |
 | POST | `/invoices` | `invoices.create` | Draft. `{doc_type?, customer_id?, invoice_date?, due_date?, bill_discount?, override_reason?, delivery_address?, notes?, lines: [{bundle_id, pieces, rate_per_piece?, discount_percent?}]}`. 400 per line (`lines.0.pieces`: "Only 7 pieces of bundle B-00002 are available"); a bundle once per bill. |
-| GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `lines` (with `list_rate_per_piece`, `is_full_bundle`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`. |
+| GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `lines` (with `list_rate_per_piece`, `is_full_bundle`, `returned_pieces`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`, `settlements` (receipts / credit notes / advances that paid it), `returns`, `returnable`, `credit_override_reason` / `credit_override_by`. |
 | PATCH | `/invoices/{id}` | `invoices.create` | Drafts only (409 `not_draft`). Same body as POST; `lines` replaces all lines. |
 | DELETE | `/invoices/{id}` | `invoices.create` | Drafts only. |
-| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. |
+| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. Optional body `{credit_override_reason?, payment?: {amount, payment_method_id, reference_no?}}`: `payment` (needs `payments.create`; not more than the bill, 400 `payment.amount`) records a receipt for this bill at once. Credit limit: if the customer has a limit and the bill (less `payment`, less the original bill when amending) takes the balance over it, 403 `credit_limit_exceeded` with `details {credit_limit, balance, this_bill, after, over_by}`, unless the user has `credit.override` and gives `credit_override_reason` (400 without it). The bill becomes owed in the customer ledger. |
 | POST | `/invoices/{id}/dispatch` | `invoices.dispatch` | **Idempotent.** `{delivery_method: pickup\|transport\|own_vehicle\|courier, transporter?, tracking_no?, vehicle_no?, delivery_address?, dispatch_date?, expected_delivery_date?, note?}`. Pieces become sold. `pickup` → delivered and completed at once; otherwise dispatched and processing. 409 if already dispatched, cancelled or a draft. |
 | POST | `/invoices/{id}/cancel` | `invoices.cancel` | **Idempotent.** `{reason}`. Before dispatch only (409 `already_dispatched`); releases the pieces; the number stays on record. Drafts are deleted instead (409 `is_draft`). |
 | POST | `/invoices/{id}/amend` | `invoices.cancel` + `invoices.create` | **Idempotent.** Confirmed, undispatched bills only. Returns the new draft (201). One open amendment per bill (409 `amendment_open`, `details.invoice_id`). |
@@ -275,6 +275,73 @@ After dispatch, corrections go through returns / credit notes (Phase 6).
 
 The print screen `/print/bill/{id}?format=a4|thermal` lays the bill out for A4 or an 80 mm roll; the browser's
 "Save as PDF" produces the file to attach on WhatsApp (the WhatsApp button opens `wa.me/91…` with a ready message).
+
+### Customer accounts, receipts and refunds
+
+Phase 6. Customer ledger (`customer_ledger_entries`, append-only): **debit** = the customer owes more (bill, opening balance,
+receipt reversal, refund), **credit** = owes less (receipt, credit note, cancelled bill, opening advance); balance = debits − credits.
+A bill is owed from confirmation (estimates too). Allocations work like the supplier side: a receipt settles the **oldest
+due** bills first (by due date) unless `allocations` names them, the rest is an **advance** that settles the next bill
+automatically; cancelling a bill frees its money as advance (on an amendment the replacement bill takes it first). Changes lock
+the customer row; there is never an open bill and an unused credit at the same time.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/customers/{id}/summary` | `ledger.view` | `{opening, billed, paid, credit_notes, refunded, balance, outstanding, advance, overdue, open_bills, oldest_due_date, oldest_due_days, credit_limit, credit_available, last_payment}`. |
+| GET | `/customers/{id}/ledger` | `ledger.view` | `?entry_type&date_from&date_to&q`; rows with `running_balance`. |
+| GET | `/customers/{id}/bills` | `ledger.view` | `?status=open\|overdue\|paid&date_from&date_to&q`; sort `due_date` (default), `entry_date, outstanding, amount`. Rows: `id` (ledger entry, used as `bill_id`), `invoice_id, number, entry_date, due_date, amount, paid, outstanding, status, age_days, overdue_days`. |
+| GET | `/customer-bills` | `ledger.view` | The same across customers, plus `?customer_id` and `customer_name`. |
+| GET | `/customers/{id}/statement` | `ledger.view` | Like the supplier statement, plus `overdue`; printed at `/print/customer-statement/{id}`. |
+| GET | `/receivables` | `ledger.view` | Customers with a balance: `?q&status=due\|overdue\|advance\|over_limit`; sort `overdue` (default), `balance, oldest_due, name, last_payment`. |
+| GET | `/receivables/summary` | `ledger.view` | `{receivable, overdue, customers_owing, advances}`. |
+| GET | `/payments` | `payments.view` | Receipts: `?q&status&customer_id&payment_method_id&kind&date_from&date_to`. |
+| POST | `/payments` | `payments.create` | **Idempotent.** `{customer_id, payment_method_id, amount, payment_date?, reference_no?, notes?, allocations?: [{bill_id, amount}] \| invoice_id?}`. Number `RCT-` (receipt prefix). `invoice_id` pays that bill first, then oldest first. Future dates 400; a closed cash day 409 `day_closed` (cash methods). Returns `allocations`, `unallocated`, `balance_after`. |
+| GET | `/payments/{id}` | `payments.view` | Plus `seller`, `amount_in_words`; printed at `/print/receipt/{id}?format=a4\|thermal`. |
+| POST | `/payments/{id}/reverse` | `payments.reverse` | **Idempotent.** `{reason}`. Dated today; the bills it paid reopen. |
+| GET | `/refunds` | `payments.view` | `?q&customer_id&date_from&date_to`. |
+| POST | `/refunds` | `returns.settle` (Owner) | **Idempotent.** `{customer_id, payment_method_id, amount, refund_date?, goods_return_id?, reference_no?, notes?}`. Pays back unused credit (422 `refund_exceeds_credit`); with `goods_return_id` it takes that credit note first (422 `credit_note_used` when nothing is left). Number `RF-`. |
+
+### Goods returns and credit notes
+
+Draft (billing / manager record it from a dispatched bill) → each line inspected (inventory: `good` → available,
+`damaged` → damaged, `supplier_return` → quarantined) → approved (owner / manager): stock moves from sold to those buckets
+(`customer_return` movements), a credit note `CN-` is issued with GST reversed at the bill line's rates (value in
+proportion to the pieces; exact when the whole line comes back), and its value is applied first to that bill's unpaid
+amount, then to other bills, then kept as credit. Draft and approved returns together can't exceed the pieces sold.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/goods-returns` | `returns.view` | `?q&status&pending_inspection=true\|false&customer_id&invoice_id&date_from&date_to`. |
+| GET | `/invoices/{id}/returnable` | `returns.create` | Lines with `sold_pieces, returned_pieces, returnable_pieces, value_per_piece`. |
+| POST | `/goods-returns` | `returns.create` | **Idempotent.** `{invoice_id, reason, return_date?, notes?, lines: [{invoice_line_id, pieces}]}`. Number `GR-`. 422 `not_returnable` (draft / cancelled bill), `not_dispatched`; 400 `return_exceeds_sold` on `lines.{i}.pieces`. |
+| GET | `/goods-returns/{id}` | `returns.view` | Lines, value, `settlement` (when approved), `returnable` (drafts), `seller`, `amount_in_words`; cost only with `purchases.view`. Credit note print: `/print/credit-note/{id}`. |
+| PATCH | `/goods-returns/{id}` | `returns.create` | Drafts only; `lines` replaces them. |
+| POST | `/goods-returns/{id}/inspect` | `returns.inspect` | **Idempotent.** `{lines: [{line_id, condition, note?}]}`. |
+| POST | `/goods-returns/{id}/approve` | `returns.approve` | **Idempotent.** 422 `inspection_pending`; 409 `already_approved`. |
+| POST | `/goods-returns/{id}/cancel` | `returns.create` | **Idempotent.** `{reason}`; drafts only. |
+
+### Expenses, cash book and day close
+
+The cash book is computed, never stored: receipts, refunds, supplier payments, expenses / other income (and their
+reversals) paid by a **cash**-kind method, plus bank deposits / withdrawals. Opening cash for a day = `opening_cash` +
+movements from `cash_start_date` to the day before + count differences of closed days. A closed day rejects new or
+reversed cash entries dated that day (409 `day_closed`) until the Owner reopens it.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/expense-categories` | `expenses.view` | `?kind=expense\|income&is_active`. Defaults are created with every business. |
+| POST / PATCH | `/expense-categories[/{id}]` | `expenses.manage` | `{kind, name}` / `{name?, is_active?}`; names unique per kind. |
+| GET | `/expenses` | `expenses.view` | `?q&kind&status&category_id&payment_method_id&date_from&date_to`. |
+| GET | `/expenses/totals` | `expenses.view` | `?date_from&date_to` (default this month) → `{expense, income}`. |
+| POST | `/expenses` | `expenses.manage` | **Idempotent.** `{kind, category_id, payment_method_id, amount, entry_date?, party_name?, reference_no?, notes?}`. Numbers `EXP-` / `INC-`. |
+| POST | `/expenses/{id}/reverse` | `expenses.manage` | **Idempotent.** `{reason}`. |
+| POST / GET | `/expenses/{id}/attachment` | `expenses.manage` / `expenses.view` | Multipart `file`: JPG, PNG, WEBP or PDF up to 5 MB (content checked). GET streams it (`?download=1` to save). |
+| GET | `/cash-book` | `cashbook.view` | `?date` (default today) → `{opening_cash, cash_in, cash_out, expected_cash, closing_cash, is_closed, close, history, entries, collections, collections_cash, collections_other, unclosed_day}`. |
+| GET | `/cash-book/closes` | `cashbook.view` | Day-close history. |
+| POST | `/cash-book/close` | `cashbook.manage` | **Idempotent.** `{date, counted_cash, note?}`; a note is required when counted ≠ expected (400 `note_required`). |
+| POST | `/cash-book/reopen` | `cashbook.reopen` (Owner) | **Idempotent.** `{date, reason}`. |
+| GET / POST | `/cash-transfers` | `cashbook.view` / `cashbook.manage` | `{kind: deposit\|withdrawal, amount, transfer_date?, reference_no?, notes?}`; a deposit can't exceed cash in hand (422 `not_enough_cash`). Number `CT-`. |
+| POST | `/cash-transfers/{id}/reverse` | `cashbook.manage` | **Idempotent.** `{reason}`. |
 
 ### Idempotency
 

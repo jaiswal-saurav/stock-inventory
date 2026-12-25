@@ -23,7 +23,7 @@ def serialize_party(kind, party, with_balance=False):
     data.update({"id": party.id, "created_at": _iso(party.created_at)})
     if kind == "customer" or with_balance:
         data["opening_balance"] = party.opening_balance
-    if with_balance and kind == "supplier":
+    if with_balance:
         data["balance"] = Decimal(party.balance or 0).quantize(Decimal("0.01"))
     return data
 
@@ -69,6 +69,9 @@ def create_party(kind, business_id, actor, data):
             entry_type="opening", reference_type="supplier", reference_id=party.id,
             credit=amount if amount > 0 else 0, debit=-amount if amount < 0 else 0,
             narration="Opening balance", created_by_id=actor.id))
+    if kind == "customer" and party.opening_balance != 0:
+        from . import customer_account_service
+        customer_account_service.post_opening(party, actor, data.get("opening_date") or business_today(business_id))
     audit.record(f"{kind}.created", entity_type=kind, entity_id=party.id,
                  details={"code": party.code, "name": party.name, "opening_balance": str(party.opening_balance)})
     db.session.commit()

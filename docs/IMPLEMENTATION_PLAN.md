@@ -54,7 +54,7 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | **4** ✅ | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
 | **4b** ✅ | Catch-up (client list, §6) | Low-stock alert: reorder level per product, "Low stock" filter + dashboard tile + warning on scan. Excel (.xlsx) export on every existing list (products, suppliers, customers, purchases, bundles, stock summary, movements, adjustments, supplier ledger, supplier payments) using the list's current filters. Supplier payments allocated to purchase bills (bill-wise outstanding, oldest first by default) + supplier statement PDF. Units: product `unit` (PCS / BOX / KG …) per Q11. Responsive pass on scan, bundle, stock and count screens for phones on the shop Wi-Fi. **Done 2026-12-25 except units, which wait for Q11** (moved to Phase 5 if the answer comes then). Evidence: 111 tests pass (11 new: oldest-first and chosen-bill allocation, validation, advance, reversal, opening balance, supplier return, 4 concurrent payments never over-allocate, bills/statement permissions, low stock, export page size); migration back-fill checked on a copy with opening balances, purchases, a reversed payment and a return (balances unchanged, every supplier consistent, downgrade/upgrade clean); browser walk-through incl. Excel files opened and checked, statement PDF, and phone width 390 px (no sideways scrolling, menu closed on phones). | Tests for reorder level, export row counts = list totals, allocation never exceeds a bill; screens usable at 390 px width. | Q11 (units only) |
 | **5** ✅ | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. **Plus (§6):** bill types per Q10 (GST tax invoice / non-GST bill of supply or estimate, each with its own automatic number series); GST % per line from the product, changeable with permission; bill shows subtotal → discount → taxable value → CGST/SGST or IGST → round-off → total, with HSN-wise tax summary; line and bill discounts with limits by role; **PDF download and print** (A4 and 80 mm thermal); **WhatsApp share** per Q12; "edit old bill" done as *amend* (cancel + re-issue linked to the original, or credit note once dispatched), drafts freely editable; customer purchase history tab; low-stock warning while billing; units in billing (Q11). **Done 2026-12-25** (branch `phase-5-billing`). Units: pieces only, a whole bundle prints as "1 box" (Q11), so no unit field was needed. Evidence: 127 tests pass (16 new): proportional part-bundle price, GST + round-off, bill discount spread and IGST, HSN summary, estimate series, staff discount limit and owner override with reason, approval kept within its terms, confirm reserves / dispatch sells / cancel releases, idempotent confirm, customer and stock required, Manager amend trail, abandoned amendment, delivery history, business isolation, 3 concurrent confirms never oversell, dashboard; migration downgrade/upgrade clean; production build; browser walk-through (billing staff, manager, owner, phone width) with stock reconciling and no console errors. | End-to-end billing acceptance tests pass, incl. tax maths, PDF content and amend trail. | Q2, Q10–Q12 |
-| **6** | Payments, returns & cash | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes (with GST reversal). **Plus (§6):** udhaar/credit tracking with due dates and payment reminders (WhatsApp text); cash vs online by payment method kind; **expenses and other income** (categories, payment method, bill photo optional); **cash book / cash in hand**: opening cash, cash sales and receipts, cash expenses, cash supplier payments, bank deposits/withdrawals, daily close with counted cash and difference. | Ledgers and cash book balance; return limits enforced; no duplicate settlement; day close locks the day. | Q5, Q8, Q13 |
+| **6** ✅ | Payments, returns & cash | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes (with GST reversal). **Plus (§6):** udhaar/credit tracking with due dates and payment reminders (WhatsApp text); cash vs online by payment method kind; **expenses and other income** (categories, payment method, bill photo optional); **cash book / cash in hand**: opening cash, cash sales and receipts, cash expenses, cash supplier payments, bank deposits/withdrawals, daily close with counted cash and difference. | Ledgers and cash book balance; return limits enforced; no duplicate settlement; day close locks the day. | Q5, Q8, Q13 |
 | **7** | Reports & hardening | Dashboard KPIs, sales / purchase / stock / gross-margin / returns / collections / outstanding reports (server-side filters), audit log viewer, backup + restore scripts, offline test. **Plus (§6):** daily and monthly **profit & loss** (sales − returns − cost of goods sold − expenses + other income); **GST reports**: GSTR-1 (B2B, B2C, HSN summary, credit notes), GSTR-3B summary, purchase/ITC register, all exportable; low-stock and stock-ageing reports; customer and supplier outstanding with ageing; day book; **Excel export on every report**; **automatic backup** (scheduled `pg_dump` + copy to a second disk/USB/cloud per Q14, retention, failure alert on dashboard) and a tested restore; **crash recovery** requirements below. | Acceptance tests (spec §14), P&L and GST totals match the invoices, and a restore test pass. | Q14 |
 | **8** | Packaging & release | Ubuntu install script, Nginx + Gunicorn systemd units, firewall notes, update/rollback scripts, release manifest, user docs. **Plus (§6):** mobile access on the shop Wi-Fi (HTTPS on the LAN so phone cameras can scan QR codes; installable as an app/PWA); optional remote access per Q14; PostgreSQL durability settings, UPS/auto-start after power cut, documented recovery steps. | Clean-machine install, update, power-cut and restore drills verified. | Q6, Q14 |
 
@@ -92,6 +92,10 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | Q11 | Units? | **Pieces only; box = bundle.** Whole pieces, no decimal stock. A line sells a full bundle (printed "1 box") or some of its pieces. |
 | Q12 | WhatsApp? | **Share the PDF manually.** The bill prints / saves as PDF (A4 or 80 mm); a WhatsApp button opens `wa.me/91…` with a ready message and the user attaches the PDF. No paid API. |
 | Q13 | Edit old bills? (default announced 2026-12-25, not objected) | **Amend before dispatch only, by Owner or Manager,** as a linked cancel-and-reissue: the corrected copy gets a new number and cancels the original when it is confirmed. After dispatch, changes go through returns / credit notes (Phase 6). The Manager role now has `invoices.create/confirm/dispatch/cancel` (migration adds them to existing Manager roles). |
+| Q5 | One payment for several bills? | **Oldest first, or choose.** A receipt settles the customer's oldest unpaid bills first (by due date), or the bills the staff choose. Money left over is kept as an advance and settles the next bill automatically. A bill is owed from the moment it is confirmed (estimates too); cancelling reverses it, and money on a cancelled bill becomes advance (on an amendment it moves to the new bill first). |
+| Q8 | Credit without advance; who approves? | **Block; Owner / Manager override.** Billing staff can't confirm a bill that takes the customer over their credit limit (money taken at the counter counts). Owner or Manager (`credit.override`) may confirm with a reason, recorded on the bill. Customers with no limit are not checked. |
+| Q15 | Goods returns? | **Staff record, owner approves.** Billing / Manager record the return from the bill; Inventory staff inspect each item (good → available, damaged → damaged, supplier return → kept aside); Owner / Manager approve, which moves the stock and issues a credit note (`CN-`, GST reversed at the bill's rates). The value goes first to that bill's unpaid amount, the rest becomes customer credit. Cash refunds are Owner only (`returns.settle`). |
+| Q16 | Day close? | **Locked; owner can reopen.** Closing a day records counted cash and the difference from expected (a note is required when they differ) and locks that day's cash entries. Only the Owner (`cashbook.reopen`) can reopen it, with a logged reason. |
 
 ### Before Phases 3–6 (business — ask the shop, spec §17)
 
@@ -99,10 +103,10 @@ Each phase: plan + files listed before starting → implement → tests → repo
 2. ~~Negotiated bundle prices?~~ Answered: limits by role, override with reason (Q2).
 3. ~~When is stock deducted?~~ Answered: reserve at confirmation, deduct at dispatch (P4a).
 4. Is GST invoicing required, and with which registration/tax setup?
-5. Can one payment settle several outstanding invoices for the same customer?
+5. ~~One payment for several bills?~~ Answered: oldest first or chosen; extra is an advance (Q5).
 6. How many computers, simultaneous users and printers (and which label printer model)?
 7. Is supplier payment / supplier ledger tracking needed in release 1?
-8. Is customer credit allowed without an advance payment? Who approves?
+8. ~~Credit without advance?~~ Answered: limit blocks staff; Owner / Manager override with reason (Q8).
 9. Hindi UI, English UI, or both?
 10. ~~GST and non-GST bills?~~ Answered: tax invoice + estimate (Q10).
 11. ~~Units?~~ Answered: pieces only; box = bundle (Q11).
@@ -163,11 +167,21 @@ Phase 5 notes:
 - On a phone the bill's line table scrolls sideways for rate / discount; the counter is meant for a PC with a scanner.
 - Next: Phase 6 (payments, returns, cash book). Questions 5, 8 and 9 in §4 are needed.
 
+| 6 | Done 2026-12-25 (branch `phase-6-payments`) | 144 backend tests pass (17 new): receipt pays oldest first; chosen bill then advance used by the next bill; reversal reopens the bill; money taken at the counter; credit limit blocks staff, manager overrides with reason; cancel frees money and amend moves it to the new bill; concurrent receipts never over-allocate; receivables, overdue and statement; opening balances posted; inventory staff can't see accounts; return inspection → approval → stock buckets + credit note + GST reversal; return credit becomes advance and only the Owner refunds; cancelled draft return frees its pieces; expenses, cash book and day close (lock, note on difference, reopen); expense reversal and bill photo; cash book hidden from billing / inventory staff. Migration upgrade → downgrade → upgrade clean, and the back-fill checked on Phase 5 data (opening debts and advances, confirmed bills, cancelled bills left out, advance applied to the oldest bill, ledger trigger back). Production build passes. Browser walk-through on a throwaway database: billing staff blocked by the credit limit, then confirm with money received now; receive payment from the bill; owner receives a payment with chosen bills; receipt A4 / 80 mm / WhatsApp; statement; outstanding by customer and by bill; return recorded by billing, inspected by inventory, approved by manager (CN-00001, ₹1,418 taken off the bill); credit note PDF; accounts staff expense with photo, bank deposit, day close short ₹20 with note, entries locked (409), owner reopens; dashboard tiles; phone width; no console errors |
+
+Phase 6 notes:
+- Delivered: `customer_ledger_entries` (append-only), `customer_payments` (RCT-), `customer_allocations`, `customer_refunds` (RF-), `goods_returns` / `goods_return_lines` (GR-, CN-), `expense_categories`, `expenses` (EXP- / INC-, optional photo or PDF up to 5 MB), `cash_transfers` (CT-), `day_closes`; `business_settings.opening_cash` / `cash_start_date`; credit-override fields on bills. Screens: Outstanding (by customer and by bill, WhatsApp reminder), Receipts & refunds, receipt print (A4 / 80 mm), customer page with balance cards and Bills / Ledger / Purchase history / Receipts / Returns tabs, customer statement, bill page payment card and "Return goods", confirm dialog with "Received now" and the credit-limit override, Goods returns list and detail (inspect, approve, cancel, refund), credit note print, Expenses & income (categories, photo), Cash book (entries, collections cash vs online, bank deposit / withdrawal, close, reopen); dashboard tiles To collect / Collected today / Cash in hand and quick actions.
+- New permissions: `credit.override`, `expenses.view/manage`, `cashbook.view/manage/reopen`. Accounts Staff no longer has `returns.settle` (refunds are Owner only); Billing Staff gains `ledger.view`, `returns.view/create`; Inventory Staff gains return inspection.
+- The migration posts existing customers' opening balances and confirmed bills to the new ledger and applies opening advances to the oldest bills.
+- The cash book is worked out from cash-kind payments, expenses and transfers; nothing is stored twice. Set the opening cash and start date in Business settings before closing the first day; they lock after that.
+- Uploaded bill photos are stored under `instance/uploads/<business>/expenses/` (not in git). Include that folder in backups (Phase 7).
+- Next: Phase 7 (reports, backup). Questions 9 and 14 in §4 are needed.
+
 ---
 
 ## 6. Client requirements (WhatsApp list) — traceability
 
-Checked against what is built (Phases 1–5), not only the spec. ✅ built · 🟡 partly built · ❌ not built yet · ⏭ belongs to a later phase.
+Checked against what is built (Phases 1–6), not only the spec. ✅ built · 🟡 partly built · ❌ not built yet · ⏭ belongs to a later phase.
 
 | Client requirement | Built so far | Status | Where it goes |
 |---|---|---|---|
@@ -179,28 +193,28 @@ Checked against what is built (Phases 1–5), not only the spec. ✅ built · �
 | GST shown separately after subtotal | Bill: amount → discount → taxable value → CGST/SGST or IGST → round-off → total, plus HSN-wise summary and amount in words. | ✅ | Phase 5 |
 | Download / print PDF bills | Bill print page, A4 and 80 mm thermal; "Save as PDF" from the browser. | ✅ | Phase 5 |
 | View old bills | Bills list with search and filters (type, statuses, customer, dates), Excel export; bill page. | ✅ | Phase 5 |
-| Edit old bills | Drafts editable; confirmed bills amended before dispatch (linked cancel + reissue) by Owner / Manager (Q13). | ✅ (amend trail) | Credit notes after dispatch: Phase 6 |
-| Share bills on WhatsApp | WhatsApp button opens the customer's chat with a ready message; the PDF is attached by hand (Q12). | ✅ | Reminders in Phase 6 |
+| Edit old bills | Drafts editable; confirmed bills amended before dispatch (linked cancel + reissue) by Owner / Manager (Q13); after dispatch, goods returns with credit notes (Q15). | ✅ | — |
+| Share bills on WhatsApp | WhatsApp button opens the customer's chat with a ready message; the PDF is attached by hand (Q12). Also receipts, credit notes, statements and payment reminders. | ✅ | — |
 | Stock updates automatically | Posting, split, adjustments, counts; bills reserve on confirm and sell on dispatch; reconcile check. | ✅ | — |
 | Low-stock alert | Reorder level per product; "Low stock" filter; dashboard count; warning on scan and while billing. | ✅ | — |
 | Product-wise purchase and selling rates | Per bundle and per piece, cost hidden from billing staff. | ✅ | — |
 | PCS, BOX, KG units | Pieces only; a whole bundle prints as 1 box (Q11). KG not needed. | ✅ (as decided) | — |
 | Customer name and mobile | Customer master with phone, GSTIN, credit limit. | ✅ | — |
 | Customer purchase history | Customer page with all their bills (filters, export). | ✅ | Phase 5 |
-| Customer outstanding / payment history | Opening balance stored only. | ⏭ | Phase 6 |
+| Customer outstanding / payment history | Customer ledger, balance, overdue, bills with paid / due, receipts, statement PDF. | ✅ | — |
 | Supplier details and purchase history | Supplier page, purchases filter by supplier. | ✅ | — |
 | Supplier payment and outstanding | Ledger, running balance, payments + reversal, returns as debit notes; payments settle bills (oldest first or chosen), advances, bill-wise outstanding with age, supplier statement PDF (4b). | ✅ | Ageing report Phase 7 |
-| Daily income and expenses | — | ❌ | Phase 6 (expenses, other income) |
-| Cash vs online payment separation | Payment methods with a kind (cash / UPI / bank …) used by supplier payments. | ✅ | Phase 6/7 for sales collections |
+| Daily income and expenses | Expenses and other income with categories, method and optional bill photo; monthly totals. | ✅ | Reports in Phase 7 |
+| Cash vs online payment separation | Payment method kind on every receipt, refund, expense and supplier payment; collections split cash / online on the cash book and dashboard. | ✅ | Reports in Phase 7 |
 | Daily/monthly profit and loss | Stock value at cost only. | ❌ | Phase 7 |
-| Total sales and purchases | Purchases total on dashboard; no sales. | 🟡 | Phases 5 and 7 |
-| Udhaar / credit tracking | Credit limit field only. | ⏭ | Phase 6 |
-| Cash in hand | — | ❌ | Phase 6 (cash book, day close) |
+| Total sales and purchases | Sales today, collections today, purchases on the dashboard. | 🟡 | Phase 7 (period reports) |
+| Udhaar / credit tracking | Credit limit enforced at confirm (override with reason), due dates, overdue days, WhatsApp reminders. | ✅ | — |
+| Cash in hand | Cash book: opening, cash in / out, expected, day close with counted cash and difference, reopen by Owner. | ✅ | — |
 | Daily/monthly sales reports | — | ⏭ | Phase 7 |
 | Purchase and stock reports | Purchase list, stock summary, movements, reconcile (on screen). | 🟡 | Phase 7 (report pages + export) |
 | Profit/loss report | — | ❌ | Phase 7 |
 | GST report | — | ❌ | Phase 7 (GSTR-1, 3B, ITC register) |
-| Customer outstanding report | — | ⏭ | Phase 6/7 |
+| Customer outstanding report | Outstanding page (by customer / by bill, overdue, over limit) with Excel export. | ✅ | Ageing buckets in Phase 7 |
 | Login and password | Argon2id, rate limit, admin reset. | ✅ | — |
 | Admin/staff permissions | Roles + permissions, per-business scope, approvals. | ✅ | — |
 | Automatic backup | — | ⏭ | Phase 7 (Q14) |

@@ -32,7 +32,7 @@ from models import (
 from utils.http import BusinessRuleError, Conflict, Forbidden, NotFound, ValidationError
 from utils.india import STATES, rupees_in_words
 
-from . import audit, inventory_service
+from . import audit, customer_account_service, inventory_service
 from .catalog_service import _iso
 from .clock import business_today
 from .sequences import next_number
@@ -119,6 +119,8 @@ def serialize_invoice(invoice, with_lines=False, with_cost=False):
         "amount_paid": invoice.amount_paid, "balance_due": invoice.total - invoice.amount_paid,
         "discount_percent": _discount_percent(invoice),
         "override_reason": invoice.override_reason, "override_by": _name(invoice.override_by),
+        "credit_override_reason": invoice.credit_override_reason,
+        "credit_override_by": _name(invoice.credit_override_by),
         "line_count": len(invoice.lines), "total_pieces": sum(line.pieces for line in invoice.lines),
         "delivery": {
             "method": invoice.delivery_method, "transporter": invoice.transporter, "tracking_no": invoice.tracking_no,
@@ -160,6 +162,21 @@ def invoice_detail(business_id, invoice, with_cost=False):
         .where(Invoice.replaces_invoice_id == invoice.id, Invoice.order_status != "cancelled")).first()
     data["replaced_by"] = ({"id": replaced_by.id, "number": replaced_by.number, "status": replaced_by.order_status}
                            if replaced_by else None)
+    # Phase 6: what settled the bill, and goods returned against it.
+    data["settlements"], data["returns"] = [], []
+    if invoice.order_status != "draft":
+        from . import return_service
+        bill = customer_account_service.invoice_entry(invoice)
+        if bill is not None:
+            data["settlements"] = [a for a in customer_account_service.allocations_for_entry(bill.id, "bill")
+                                   if not a["voided"] and a["entry_type"] != "invoice_cancel"]
+        returned = return_service.approved_pieces(invoice.id)
+        for line in data["lines"]:
+            line["returned_pieces"] = int(returned.get(line["id"], 0))
+        data["returns"] = [return_service.serialize_return(gr) for gr in return_service.invoice_returns(invoice.id)]
+        data["returnable"] = (invoice.delivery_status in return_service.RETURNABLE_DELIVERY
+                              and invoice.order_status != "cancelled"
+                              and any(line["pieces"] > line["returned_pieces"] for line in data["lines"]))
     return data
 
 
@@ -497,7 +514,10 @@ def _release_all(business_id, actor, invoice, note):
             inventory_service.release(business_id, actor, line.reservation_id, note=note)
 
 
-def confirm(business_id, actor, invoice_id, can_override, can_cancel):
+def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit_override=False, credit_reason=None,
+            payment=None):
+    """payment: optional money taken at the counter {amount, payment_method_id, reference_no} (needs
+    payments.create, checked by the API). It counts against the credit limit check."""
     invoice = get_invoice(business_id, invoice_id, for_update=True)
     if invoice.order_status != "draft":
         raise Conflict(f"This bill was already confirmed as {invoice.number}.", code="already_confirmed")
@@ -552,12 +572,40 @@ def confirm(business_id, actor, invoice_id, can_override, can_cancel):
     _event(invoice, actor, "order", "draft", "confirmed", f"{DOC_LABELS[invoice.doc_type]} {invoice.number}")
     invoice.order_status = "confirmed"
 
+    # Money: the bill is owed from now. Credit limit first (bundles are locked; the customer next).
+    customer_account_service.lock_customer(business_id, customer.id)
+    received = payment["amount"] if payment else Decimal("0")
+    if payment and received > invoice.total:
+        raise ValidationError("The amount received is more than the bill.", {"payment.amount": "More than the bill"})
+    over = customer_account_service.credit_check(business_id, customer, invoice.total - received,
+                                                 released=original.total if original is not None else Decimal("0"))
+    if over is not None:
+        if not can_credit_override:
+            raise Forbidden(f"This bill takes {customer.name} over their credit limit of ₹{customer.credit_limit:,.2f} "
+                            f"by ₹{Decimal(over['over_by']):,.2f}. Take a payment, or ask the owner or manager.",
+                            details=over, code="credit_limit_exceeded")
+        if not credit_reason:
+            raise ValidationError("Give a reason for going over the credit limit.",
+                                  {"credit_override_reason": "Required when over the credit limit"})
+        invoice.credit_override_reason, invoice.credit_override_by_id = credit_reason, actor.id
+    else:
+        invoice.credit_override_reason = invoice.credit_override_by_id = None
+    customer_account_service.post_invoice(invoice, actor)
+
     if original is not None:
         original.cancel_reason = f"Replaced by {invoice.number}"
         original.cancelled_at, original.cancelled_by_id = now, actor.id
         _set_order(original, actor, "cancelled", f"Replaced by {invoice.number}")
         audit.record("invoice.cancelled", entity_type="invoice", entity_id=original.id,
                      details={"number": original.number, "replaced_by": invoice.number})
+        customer_account_service.cancel_invoice(original, actor, f"replaced by {invoice.number}", replacement=invoice)
+    if payment:
+        customer_account_service.create_payment(business_id, actor, {
+            "customer_id": customer.id, "amount": received, "payment_method_id": payment["payment_method_id"],
+            "payment_date": business_today(business_id), "reference_no": payment.get("reference_no"),
+            "invoice_id": invoice.id, "notes": f"Received at the counter with {invoice.number}"})
+    else:
+        customer_account_service.settle(business_id, customer.id, actor)
     audit.record("invoice.confirmed", entity_type="invoice", entity_id=invoice.id,
                  details={"number": invoice.number, "total": str(invoice.total),
                           "override": invoice.override_reason if invoice.override_by_id else None,
@@ -622,6 +670,8 @@ def cancel(business_id, actor, invoice_id, reason):
     invoice.cancel_reason = reason
     invoice.cancelled_at, invoice.cancelled_by_id = utcnow(), actor.id
     _set_order(invoice, actor, "cancelled", reason)
+    customer_account_service.lock_customer(business_id, invoice.customer_id)
+    customer_account_service.cancel_invoice(invoice, actor, reason)
     audit.record("invoice.cancelled", entity_type="invoice", entity_id=invoice.id,
                  details={"number": invoice.number, "reason": reason})
     db.session.flush()

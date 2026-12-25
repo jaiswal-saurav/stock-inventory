@@ -53,6 +53,9 @@ class BusinessSettings(BaseModel):
     label_layout = db.Column(db.String(20), nullable=False, default="thermal_50x25", server_default="thermal_50x25")
     # Billing staff may discount up to this % of a bill; more needs prices.override.
     max_staff_discount_percent = db.Column(db.Numeric(5, 2), nullable=False, default=5, server_default="5")
+    # Cash book: cash in hand at the start of cash_start_date (entries before that date are ignored).
+    opening_cash = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default="0")
+    cash_start_date = db.Column(db.Date)
 
     business = db.relationship("Business", back_populates="settings")
 

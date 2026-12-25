@@ -29,7 +29,7 @@ def _party_validator(kind, body, creating):
          .string("notes", max_length=2000)
          .boolean("is_active")
          .decimal("opening_balance", minimum=-999999999, maximum=999999999))
-    if creating and kind == "supplier":
+    if creating:
         v.date("opening_date")
     if kind == "customer":
         v.decimal("credit_limit", minimum=0, maximum=999999999)
@@ -38,8 +38,10 @@ def _party_validator(kind, body, creating):
 
 
 def _show_balance(kind):
-    """Money owed to a supplier is visible only with supplier_ledger.view (not to e.g. inventory staff)."""
-    return kind == "supplier" and has_permission("supplier_ledger.view")
+    """Balances are visible only with the matching ledger permission (not to e.g. inventory staff)."""
+    if kind == "supplier":
+        return has_permission("supplier_ledger.view")
+    return has_permission("ledger.view")
 
 
 def _register(kind, model, base, view_perm, manage_perm, extra_view=()):
@@ -49,15 +51,15 @@ def _register(kind, model, base, view_perm, manage_perm, extra_view=()):
                     "created_at": model.created_at, "is_active": model.is_active}
         show_balance = _show_balance(kind)
         if show_balance:
-            stmt = stmt.options(db.undefer(Supplier.balance))
-            sortable["balance"] = Supplier.balance
+            stmt = stmt.options(db.undefer(model.balance))
+            sortable["balance"] = model.balance
         filters = {
             "is_active": lambda s, raw: s.where(model.is_active.is_(parse_bool(raw, "is_active"))),
             "state_code": lambda s, raw: s.where(model.state_code == raw),
         }
         if show_balance:
             filters["has_balance"] = lambda s, raw: s.where(
-                (Supplier.balance != 0) if parse_bool(raw, "has_balance") else (Supplier.balance == 0))
+                (model.balance != 0) if parse_bool(raw, "has_balance") else (model.balance == 0))
         return jsonify(paginate(
             stmt, sortable=sortable, default_sort="name",
             searchable=(model.name, model.code, model.phone, model.contact_person, model.gstin, model.city),

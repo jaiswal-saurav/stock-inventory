@@ -48,6 +48,7 @@
               outlined
               dense
               :type="f.type || 'text'"
+              :stack-label="f.type === 'date'"
               :label="f.label"
               :hint="f.hint"
               :readonly="!canManage"
@@ -125,6 +126,13 @@ export default {
           ]
         },
         {
+          title: 'Cash book', icon: 'point_of_sale', hint: 'Cash in the drawer when you started using the cash book. Locked once the first day is closed.',
+          fields: [
+            { key: 'cash_start_date', label: 'Cash book starts on', type: 'date', hint: 'Leave empty to count from the beginning' },
+            { key: 'opening_cash', label: 'Opening cash (₹)', type: 'number', hint: 'Cash in hand at the start of that day' }
+          ]
+        },
+        {
           title: 'Document numbering', icon: 'tag', hint: 'Prefixes for automatically numbered documents.', preview: true,
           fields: [
             { key: 'invoice_prefix', label: 'Invoice prefix' },
@@ -176,7 +184,9 @@ export default {
     async save () {
       this.saving = true
       this.errors = {}
-      const payload = { ...this.form, default_invoice_due_days: Number(this.form.default_invoice_due_days) || 0 }
+      const payload = { ...this.form, default_invoice_due_days: Number(this.form.default_invoice_due_days) || 0,
+        opening_cash: this.form.opening_cash === '' ? '0' : String(this.form.opening_cash),
+        cash_start_date: this.form.cash_start_date || null }
       try {
         const saved = await this.businessStore.saveSettings(payload)
         this.setForm(saved)

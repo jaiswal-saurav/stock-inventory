@@ -1,5 +1,6 @@
 """Test setup: separate database + Redis db, schema built by running the real migrations."""
 import os
+import tempfile
 
 os.environ.update({
     "APP_ENV": "test",
@@ -25,6 +26,7 @@ PASSWORD = "Secret#123"
 @pytest.fixture(scope="session")
 def app():
     assert "test" in flask_app.config["SQLALCHEMY_DATABASE_URI"], "refusing to run tests on a non-test database"
+    flask_app.config["UPLOAD_FOLDER"] = tempfile.mkdtemp(prefix="si-test-uploads-")
     with flask_app.app_context():
         db.session.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public"))
         db.session.commit()

@@ -128,3 +128,6 @@ node_modules/
 *.sql.gz
 .DS_Store
 .pytest_cache/
+
+# Uploaded files (expense bill photos): client data, never committed
+instance/

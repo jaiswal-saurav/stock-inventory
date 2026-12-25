@@ -15,7 +15,7 @@
             <div class="si-section-title">Rollout plan</div>
             <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
           </div>
-          <StatusBadge label="Phase 5 live" tone="success" />
+          <StatusBadge label="Phase 6 live" tone="success" />
         </div>
         <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
           <div v-for="m in live" :key="m.phase"
@@ -65,7 +65,7 @@ import { mapStores } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { api, notifyError } from '@/boot/axios'
 import { UPCOMING_MODULES } from '@/config/navigation'
-import { formatINR } from '@/utils/format'
+import { formatDate, formatINR } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import StatCard from '@/components/StatCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -84,7 +84,8 @@ export default {
         { phase: 2, label: 'Products, suppliers & purchases' },
         { phase: 3, label: 'Bundles, QR labels & scanning' },
         { phase: 4, label: 'Inventory, adjustments & stock counts' },
-        { phase: 5, label: 'Billing, orders & delivery' }
+        { phase: 5, label: 'Billing, orders & delivery' },
+        { phase: 6, label: 'Payments, ledger, returns & cash' }
       ]
     }
   },
@@ -109,6 +110,18 @@ export default {
           color: '#12b76a', shade: '#027a48',
           hint: `${num(s.sales?.today_bills)} bills` + (s.orders?.to_dispatch ? ` · ${num(s.orders.to_dispatch)} to dispatch` : ''),
           to: { name: 'invoices' } },
+        can('ledger.view') && { label: 'To collect', value: s.receivables === undefined ? '—' : formatINR(s.receivables.total),
+          icon: 'account_balance_wallet', color: '#f79009', shade: '#b54708',
+          hint: Number(s.receivables?.overdue) ? `${formatINR(s.receivables.overdue)} overdue · ${num(s.receivables.overdue_customers)} customers` : 'Nothing overdue',
+          to: { name: 'receivables' } },
+        can('payments.view') && { label: 'Collected today', value: s.collections === undefined ? '—' : formatINR(s.collections.today),
+          icon: 'payments', color: '#0ea5e9', shade: '#0369a1',
+          hint: s.collections ? `Cash ${formatINR(s.collections.cash)} · online ${formatINR(s.collections.online)}` : '',
+          to: { name: 'receipts' } },
+        can('cashbook.view') && { label: 'Cash in hand', value: s.cash === undefined ? '—' : formatINR(s.cash.in_hand),
+          icon: 'point_of_sale', color: '#7c3aed', shade: '#5b21b6',
+          hint: s.cash?.unclosed_day ? `${formatDate(s.cash.unclosed_day)} not closed` : 'All days closed',
+          to: s.cash?.unclosed_day ? { name: 'cash-book', query: { date: s.cash.unclosed_day } } : { name: 'cash-book' } },
         can('products.view', 'bundles.view') && { label: 'Pieces in stock', value: num(s.stock?.pieces), icon: 'inventory_2',
           hint: `${num(s.stock?.bundles)} bundles` + (s.stock?.unlabelled ? ` · ${num(s.stock.unlabelled)} need labels` : '') +
             (s.stock?.low_stock ? ` · ${num(s.stock.low_stock)} low` : ''),
@@ -141,6 +154,18 @@ export default {
         can('invoices.create') && s.sales?.drafts > 0 && {
           label: `${s.sales.drafts} draft bill${s.sales.drafts === 1 ? '' : 's'}`, icon: 'edit_note',
           to: { name: 'invoices', query: { order_status: 'draft' } } },
+        can('payments.create') && { label: 'Receive a payment', icon: 'payments', to: { name: 'receipts' } },
+        can('returns.inspect') && s.returns?.to_inspect > 0 && {
+          label: `${s.returns.to_inspect} return${s.returns.to_inspect === 1 ? '' : 's'} to inspect`, icon: 'fact_check',
+          to: { name: 'goods-returns', query: { pending_inspection: 'true' } } },
+        can('returns.approve') && s.returns?.to_approve > 0 && {
+          label: `Approve ${s.returns.to_approve} return${s.returns.to_approve === 1 ? '' : 's'}`, icon: 'assignment_return',
+          to: { name: 'goods-returns', query: { pending_inspection: 'false' } } },
+        can('ledger.view') && Number(s.receivables?.overdue) > 0 && {
+          label: `${s.receivables.overdue_customers} customer${s.receivables.overdue_customers === 1 ? '' : 's'} overdue`, icon: 'schedule',
+          to: { name: 'receivables', query: { status: 'overdue' } } },
+        can('cashbook.manage') && s.cash?.unclosed_day && { label: 'Close the cash book', icon: 'lock', to: { name: 'cash-book', query: { date: s.cash.unclosed_day } } },
+        can('expenses.manage') && { label: 'Record an expense', icon: 'receipt', to: { name: 'expenses' } },
         can('bundles.view') && { label: 'Scan a bundle', icon: 'qr_code_scanner', to: { name: 'scan' } },
         can('inventory.approve') && s.inventory?.pending_adjustments > 0 && {
           label: `Approve ${s.inventory.pending_adjustments} stock adjustment${s.inventory.pending_adjustments === 1 ? '' : 's'}`,

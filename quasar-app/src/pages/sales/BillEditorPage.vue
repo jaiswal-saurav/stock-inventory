@@ -205,6 +205,47 @@
         </aside>
       </div>
     </template>
+
+    <!-- Confirm: money received now, credit limit -->
+    <q-dialog v-model="confirmOpen">
+      <q-card v-if="pending" class="si-dialog tw-max-w-[94vw]" style="width: 520px">
+        <q-card-section>
+          <div class="tw-text-lg tw-font-semibold">Confirm {{ pending.doc_type === 'estimate' ? 'estimate' : 'tax invoice' }}?</div>
+          <div class="tw-text-sm tw-text-slate-600 tw-mt-1">
+            <b>{{ pending.customer.name }}</b> · {{ pending.total_pieces }} pieces · <b>{{ formatINR(pending.total) }}</b>.
+            The pieces are reserved for this customer and the bill gets its number. It can't be edited after this.
+            <span v-if="pending.replaces_number"> This also <b>cancels {{ pending.replaces_number }}</b>.</span>
+          </div>
+        </q-card-section>
+        <q-card-section v-if="canTakePayment" class="tw-pt-0">
+          <div class="si-eyebrow tw-mb-2">Received now (optional)</div>
+          <div class="tw-grid sm:tw-grid-cols-2 tw-gap-x-3">
+            <q-input v-model="pay.amount" class="si-field" outlined dense inputmode="decimal" prefix="₹" label="Amount"
+                     :error="!!confirmErrors['payment.amount']" :error-message="confirmErrors['payment.amount']">
+              <template #append><q-btn flat dense no-caps size="sm" color="primary" label="Full" @click="pay.amount = pending.total" /></template>
+            </q-input>
+            <q-select v-model="pay.payment_method_id" class="si-field" outlined dense label="Method" emit-value map-options :options="methodOptions" />
+            <q-input v-if="Number(pay.amount)" v-model="pay.reference_no" class="si-field sm:tw-col-span-2" outlined dense label="Reference (UPI / cheque no.)" />
+          </div>
+          <div class="tw-text-xs si-muted">Leave empty for a credit sale. A receipt is made automatically.</div>
+        </q-card-section>
+        <q-card-section v-if="creditBlock" class="tw-pt-0">
+          <div class="tw-rounded-xl tw-bg-red-50 tw-ring-1 tw-ring-red-600/20 tw-p-3 tw-text-sm tw-text-red-900">
+            <div class="tw-font-semibold tw-mb-1">Over the credit limit</div>
+            Limit {{ formatINR(creditBlock.credit_limit) }} · owes now {{ formatINR(creditBlock.balance) }} ·
+            after this bill {{ formatINR(creditBlock.after) }} (over by <b>{{ formatINR(creditBlock.over_by) }}</b>).
+            <div v-if="!canCreditOverride" class="tw-mt-1">Take a payment now, or ask the owner or a manager to confirm this bill.</div>
+          </div>
+          <q-input v-if="canCreditOverride" v-model="creditReason" class="si-field tw-mt-3" outlined dense autofocus
+                   label="Reason for allowing it *" :error="!!confirmErrors.credit_override_reason" :error-message="confirmErrors.credit_override_reason" />
+        </q-card-section>
+        <q-card-actions align="right" class="tw-px-4 tw-pb-4">
+          <q-btn flat no-caps label="Back" color="grey-8" v-close-popup />
+          <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" :loading="confirming"
+                 :label="creditBlock && canCreditOverride ? 'Allow and confirm' : 'Confirm'" @click="confirm(pending)" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 
@@ -213,6 +254,7 @@ import { mapStores } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { api, notifyError, withIdempotency } from '@/boot/axios'
 import { formatINR } from '@/utils/format'
+import { useLookupsStore } from '@/stores/lookups'
 import { billAmounts, fromPaise } from '@/utils/money'
 import PageHeader from '@/components/PageHeader.vue'
 import RemoteSelect from '@/components/RemoteSelect.vue'
@@ -232,6 +274,12 @@ export default {
       loading: true,
       saving: false,
       confirming: false,
+      confirmOpen: false,
+      pending: null,
+      pay: {},
+      creditBlock: null,
+      creditReason: '',
+      confirmErrors: {},
       scanning: false,
       invoice: null,
       customer: null,
@@ -248,6 +296,9 @@ export default {
     ...mapStores(useAuthStore),
     id () { return this.$route.params.id ? Number(this.$route.params.id) : null },
     canConfirm () { return this.authStore.can('invoices.confirm') },
+    canTakePayment () { return this.authStore.can('payments.create') },
+    canCreditOverride () { return this.authStore.can('credit.override') },
+    methodOptions () { return useLookupsStore().activePaymentMethods.map(m => ({ label: m.name, value: m.id })) },
     canOverride () { return this.authStore.can('prices.override') },
     limit () { return Number(this.authStore.business?.max_staff_discount_percent ?? 5) },
     pageTitle () { return this.invoice ? `Draft bill #${this.invoice.id}` : 'New bill' },
@@ -508,29 +559,52 @@ export default {
       }
       const saved = await this.save({ quiet: true })
       if (!saved) return
-      const label = saved.doc_type === 'estimate' ? 'estimate' : 'tax invoice'
-      const extra = saved.replaces_number ? `<br><br>This also <b>cancels ${saved.replaces_number}</b>.` : ''
-      this.$q.dialog({
-        title: `Confirm ${label}?`,
-        message: `<b>${saved.customer.name}</b> · ${saved.total_pieces} pieces · <b>${formatINR(saved.total)}</b>.<br>` +
-          `The pieces are reserved for this customer and the bill gets its number. It can't be edited after this.${extra}`,
-        html: true,
-        class: 'si-dialog',
-        cancel: { flat: true, noCaps: true, label: 'Back', color: 'grey-8' },
-        ok: { unelevated: true, noCaps: true, label: 'Confirm', color: 'primary' }
-      }).onOk(() => this.confirm(saved))
+      this.pending = saved
+      this.creditBlock = null
+      this.creditReason = ''
+      this.confirmErrors = {}
+      this.pay = { amount: '', payment_method_id: null, reference_no: '' }
+      this.confirmOpen = true
+      if (this.canTakePayment) {
+        try {
+          const lookups = useLookupsStore()
+          await lookups.fetchPaymentMethods()
+          const cash = lookups.activePaymentMethods.find(m => m.kind === 'cash')
+          this.pay.payment_method_id = cash ? cash.id : (this.methodOptions[0]?.value ?? null)
+        } catch (err) { notifyError(err) }
+      }
     },
 
     async confirm (saved) {
+      this.confirmErrors = {}
+      const body = {}
+      if (Number(this.pay.amount) > 0) {
+        if (!this.pay.payment_method_id) { this.confirmErrors['payment.amount'] = 'Choose how it was paid'; return }
+        body.payment = { amount: this.pay.amount, payment_method_id: this.pay.payment_method_id, reference_no: this.pay.reference_no || null }
+      }
+      if (this.creditBlock && this.canCreditOverride) {
+        if (!this.creditReason.trim()) { this.confirmErrors.credit_override_reason = 'Give a reason'; return }
+        body.credit_override_reason = this.creditReason.trim()
+      }
       this.confirming = true
       try {
-        const { data } = await api.post(`/invoices/${saved.id}/confirm`, {},
+        const { data } = await api.post(`/invoices/${saved.id}/confirm`, body,
           withIdempotency({}, `invoice-confirm-${saved.id}-${saved.total}-${saved.updated_at || saved.created_at}`))
-        this.$q.notify({ type: 'positive', message: `${data.data.number} confirmed · ${formatINR(data.data.total)}` })
+        this.confirmOpen = false
+        this.$q.notify({ type: 'positive', message: `${data.data.number} confirmed · ${formatINR(data.data.total)}` +
+          (body.payment ? ` · ${formatINR(body.payment.amount)} received` : '') })
         this.$router.replace({ name: 'invoice-detail', params: { id: data.data.id } })
       } catch (err) {
-        if (Object.keys(err.details || {}).length) this.errors = err.details
-        notifyError(err)
+        if (err.code === 'credit_limit_exceeded') {
+          this.creditBlock = err.details
+          if (!this.canCreditOverride) notifyError(err)
+        } else if (err.details && (err.details.credit_override_reason || err.details['payment.amount'])) {
+          this.confirmErrors = err.details
+        } else {
+          if (Object.keys(err.details || {}).length) this.errors = err.details
+          this.confirmOpen = false
+          notifyError(err)
+        }
       } finally {
         this.confirming = false
       }

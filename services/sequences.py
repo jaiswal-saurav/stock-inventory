@@ -22,6 +22,11 @@ FIXED_PREFIXES = {
     "stock_adjustment": "ADJ-",
     "stock_count": "SC-",
     "estimate": "EST-",  # estimates are not tax invoices, so they have their own series
+    "credit_note": "CN-",
+    "refund": "RF-",
+    "expense": "EXP-",
+    "income": "INC-",
+    "cash_transfer": "CT-",
 }
 
 

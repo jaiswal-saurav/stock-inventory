@@ -24,7 +24,11 @@
           <q-btn v-if="!cancelled" outline no-caps class="si-btn si-btn-whatsapp" icon="chat" label="WhatsApp" @click="shareWhatsApp" />
           <q-btn v-if="canUpdateDelivery" outline no-caps color="primary" class="si-btn" icon="route" label="Update delivery"
                  @click="openDelivery('update')" />
-          <q-btn v-if="canDispatch" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="local_shipping" label="Dispatch"
+          <q-btn v-if="canReturn" outline no-caps color="primary" class="si-btn" icon="assignment_return" label="Return goods"
+                 @click="returnOpen = true" />
+          <q-btn v-if="canReceive" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="payments" label="Receive payment"
+                 @click="payOpen = true" />
+          <q-btn v-if="canDispatch" :unelevated="!canReceive" :outline="canReceive" no-caps color="primary" class="si-btn" :class="canReceive ? '' : 'si-btn-primary'" icon="local_shipping" label="Dispatch"
                  @click="openDelivery('dispatch')" />
           <q-btn v-if="canAmend || canCancel" flat round dense icon="more_vert" class="tw-text-slate-500" aria-label="More actions">
             <q-menu>
@@ -111,7 +115,10 @@
                       </div>
                     </td>
                     <td class="tw-px-2 tw-py-2.5 tw-font-mono tw-text-xs">{{ l.hsn_code || '—' }}</td>
-                    <td class="tw-px-2 tw-py-2.5 tw-whitespace-nowrap">{{ quantityLabel(l) }}</td>
+                    <td class="tw-px-2 tw-py-2.5 tw-whitespace-nowrap">
+                      {{ quantityLabel(l) }}
+                      <div v-if="l.returned_pieces" class="tw-text-[11px] tw-text-violet-700">{{ l.returned_pieces }} pcs returned</div>
+                    </td>
                     <td class="tw-px-2 tw-py-2.5 tw-text-right tw-whitespace-nowrap">
                       {{ formatINR(l.rate_per_piece) }}
                       <div v-if="l.rate_overridden" class="tw-text-[11px] tw-text-amber-700">list {{ formatINR(l.list_rate_per_piece) }}</div>
@@ -163,6 +170,21 @@
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </section>
+
+          <!-- Returns -->
+          <section v-if="inv.returns && inv.returns.length" class="si-card tw-overflow-hidden">
+            <div class="tw-px-5 tw-py-4 tw-border-b tw-border-slate-200/70 si-section-title">Goods returned</div>
+            <div class="tw-divide-y tw-divide-slate-100">
+              <router-link v-for="r in inv.returns" :key="r.id" :to="{ name: 'goods-return-detail', params: { id: r.id } }"
+                           class="tw-flex tw-items-center tw-gap-3 tw-px-5 tw-py-3 tw-no-underline tw-text-slate-800 hover:tw-bg-slate-50">
+                <span class="tw-font-mono tw-font-medium tw-text-brand-600">{{ r.number }}</span>
+                <span v-if="r.credit_note_no" class="tw-font-mono tw-text-xs si-muted">{{ r.credit_note_no }}</span>
+                <span class="tw-text-sm si-muted tw-flex-1 tw-truncate">{{ formatDate(r.return_date) }} · {{ r.pieces }} pcs · {{ r.reason }}</span>
+                <StatusBadge v-bind="badge(RETURN_STATUS, r.status)" />
+                <span class="tw-font-semibold tw-tabular-nums">{{ formatINR(r.total) }}</span>
+              </router-link>
             </div>
           </section>
 
@@ -219,6 +241,34 @@
             </div>
           </div>
 
+          <div v-if="!cancelled" class="si-card tw-p-5">
+            <div class="tw-flex tw-items-center tw-justify-between tw-mb-3">
+              <div class="si-section-title">Payment</div>
+              <StatusBadge v-bind="badge(PAYMENT_STATUS, inv.payment_status)" />
+            </div>
+            <div class="tw-h-2 tw-rounded-full tw-bg-slate-100 tw-overflow-hidden tw-mb-3">
+              <div class="tw-h-full tw-bg-emerald-500 tw-transition-all" :style="{ width: `${paidPercent}%` }" />
+            </div>
+            <dl class="tw-m-0 tw-grid tw-gap-1.5 tw-text-sm">
+              <div class="tw-flex tw-justify-between"><dt class="si-muted">Settled</dt><dd class="tw-m-0 tw-tabular-nums">{{ formatINR(inv.amount_paid) }}</dd></div>
+              <div class="tw-flex tw-justify-between tw-font-semibold"><dt>Still due</dt><dd class="tw-m-0 tw-tabular-nums">{{ formatINR(inv.balance_due) }}</dd></div>
+            </dl>
+            <div v-if="inv.settlements && inv.settlements.length" class="tw-mt-3 tw-rounded-xl tw-ring-1 tw-ring-slate-200 tw-divide-y tw-divide-slate-100">
+              <div v-for="a in inv.settlements" :key="a.id" class="tw-flex tw-items-center tw-gap-2 tw-px-3 tw-py-2 tw-text-sm">
+                <q-icon :name="settleIcon(a)" size="16px" class="tw-text-emerald-600" />
+                <div class="tw-flex-1 tw-min-w-0">
+                  <router-link v-if="settleLink(a)" :to="settleLink(a)" class="tw-font-mono tw-text-brand-600 tw-no-underline">{{ a.reference_no }}</router-link>
+                  <span v-else class="tw-font-mono">{{ a.reference_no }}</span>
+                  <div class="tw-text-[11px] si-muted">{{ settleLabel(a) }} · {{ formatDate(a.entry_date) }}</div>
+                </div>
+                <span class="tw-tabular-nums tw-font-medium">{{ formatINR(a.amount) }}</span>
+              </div>
+            </div>
+            <div v-if="inv.credit_override_by" class="tw-mt-3 tw-rounded-xl tw-bg-amber-50 tw-ring-1 tw-ring-amber-600/20 tw-p-3 tw-text-xs tw-text-amber-900">
+              <b>Over credit limit</b>, allowed by {{ inv.credit_override_by }}: {{ inv.credit_override_reason }}
+            </div>
+          </div>
+
           <div class="si-card tw-p-5">
             <div class="si-section-title tw-mb-3">Customer</div>
             <div class="tw-font-semibold tw-text-slate-900">{{ inv.customer.name }}</div>
@@ -244,6 +294,8 @@
         </aside>
       </div>
 
+      <CustomerPaymentDialog v-model="payOpen" :customer="payCustomer" :invoice-id="inv.id" :amount="inv.balance_due" @saved="load" />
+      <ReturnFormDialog v-model="returnOpen" :invoice="inv" @saved="r => $router.push({ name: 'goods-return-detail', params: { id: r.id } })" />
       <DeliveryDialog v-model="deliveryOpen" :invoice="inv" :mode="deliveryMode" @done="onDelivery" />
 
       <FormDialog v-model="cancelOpen" title="Cancel this bill?" :subtitle="`${inv.number} · ${formatINR(inv.total)}`" icon="block"
@@ -266,15 +318,18 @@ import FormDialog from '@/components/FormDialog.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import DeliveryDialog from './DeliveryDialog.vue'
+import CustomerPaymentDialog from '@/pages/receivables/CustomerPaymentDialog.vue'
+import ReturnFormDialog from '@/pages/returns/ReturnFormDialog.vue'
+import { RETURN_STATUS } from '@/pages/receivables/receivables'
 import { DELIVERY_METHODS, DELIVERY_STATUS, ORDER_STATUS, PAYMENT_STATUS, badge, quantityLabel, whatsappLink } from './sales'
 
 const BEFORE_DISPATCH = ['in_shop', 'ready_for_dispatch']
 
 export default {
   name: 'InvoiceDetailPage',
-  components: { DeliveryDialog, FormDialog, PageHeader, StatusBadge },
+  components: { CustomerPaymentDialog, DeliveryDialog, FormDialog, PageHeader, ReturnFormDialog, StatusBadge },
   data () {
-    return { inv: null, deliveryOpen: false, deliveryMode: 'dispatch', cancelOpen: false, cancelReason: '', cancelling: false, cancelKey: null }
+    return { RETURN_STATUS, PAYMENT_STATUS, payOpen: false, returnOpen: false, inv: null, deliveryOpen: false, deliveryMode: 'dispatch', cancelOpen: false, cancelReason: '', cancelling: false, cancelKey: null }
   },
   computed: {
     ...mapStores(useAuthStore),
@@ -289,6 +344,10 @@ export default {
       return this.authStore.can('orders.manage') && !this.cancelled &&
         !['delivered', 'failed_returned'].includes(this.inv.delivery_status)
     },
+    canReceive () { return !this.cancelled && Number(this.inv.balance_due) > 0 && this.authStore.can('payments.create') },
+    canReturn () { return !!this.inv.returnable && this.authStore.can('returns.create') },
+    payCustomer () { return { id: this.inv.customer_id, name: this.inv.customer.name } },
+    paidPercent () { return Number(this.inv.total) ? Math.min(100, (Number(this.inv.amount_paid) / Number(this.inv.total)) * 100) : 0 },
     canBundles () { return this.authStore.can('bundles.view') },
     canCustomers () { return this.authStore.can('customers.view') && this.authStore.can('invoices.view') },
     showCost () { return this.inv.cost_total !== undefined },
@@ -298,7 +357,7 @@ export default {
       return [
         { title: 'Order', icon: 'receipt_long', badge: badge(ORDER_STATUS, i.order_status), note: i.confirmed_by ? `Confirmed by ${i.confirmed_by}` : '' },
         { title: 'Delivery', icon: 'local_shipping', badge: badge(DELIVERY_STATUS, i.delivery_status), note: i.delivery.method ? DELIVERY_METHODS[i.delivery.method] : 'Not dispatched yet' },
-        { title: 'Payment', icon: 'payments', badge: badge(PAYMENT_STATUS, i.payment_status), note: `Due ${formatINR(i.balance_due)} · payments arrive in Phase 6` }
+        { title: 'Payment', icon: 'payments', badge: badge(PAYMENT_STATUS, i.payment_status), note: i.order_status === 'cancelled' ? 'Bill cancelled' : `Paid ${formatINR(i.amount_paid)} · due ${formatINR(i.balance_due)}` }
       ]
     },
     deliveryRows () {
@@ -324,6 +383,17 @@ export default {
     formatDateTime,
     formatINR,
     quantityLabel,
+    badge,
+    settleLabel (a) {
+      return { payment: 'Receipt', credit_note: 'Credit note (goods returned)', opening: 'Opening advance', invoice_cancel: 'Cancelled bill' }[a.entry_type] || a.entry_type
+    },
+    settleIcon (a) { return a.entry_type === 'credit_note' ? 'assignment_return' : 'payments' },
+    settleLink (a) {
+      if (a.reference_type === 'customer_payment') return { name: 'print-receipt', params: { id: a.reference_id } }
+      if (a.reference_type === 'goods_return') return { name: 'goods-return-detail', params: { id: a.reference_id } }
+      if (a.reference_type === 'invoice') return { name: 'invoice-detail', params: { id: a.reference_id } }
+      return null
+    },
     async load () {
       try {
         const { data } = await api.get(`/invoices/${this.id}`)

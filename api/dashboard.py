@@ -65,6 +65,39 @@ def dashboard_summary():
             "in_transit": scalar(db.select(func.count(Invoice.id)).where(
                 *open_orders, Invoice.delivery_status.in_(("dispatched", "on_the_way", "reached_destination")))),
         }
+    if has_permission("ledger.view"):
+        from services import customer_account_service
+        sq = customer_account_service.receivables_select(bid)
+        receivable, overdue, owing = db.session.execute(db.select(
+            func.coalesce(func.sum(sq.c.balance).filter(sq.c.balance > 0), 0),
+            func.coalesce(func.sum(sq.c.overdue), 0), func.count(sq.c.id).filter(sq.c.overdue > 0))).one()
+        data["receivables"] = {"total": Decimal(receivable).quantize(Decimal("0.01")),
+                               "overdue": Decimal(overdue).quantize(Decimal("0.01")), "overdue_customers": owing}
+    if has_permission("payments.view"):
+        from models import CustomerPayment, PaymentMethod
+        from services.clock import business_today
+        rows = db.session.execute(
+            db.select(PaymentMethod.kind == "cash", func.coalesce(func.sum(CustomerPayment.amount), 0))
+            .join(PaymentMethod, PaymentMethod.id == CustomerPayment.payment_method_id)
+            .where(CustomerPayment.business_id == bid, CustomerPayment.status == "posted",
+                   CustomerPayment.payment_date == business_today(bid))
+            .group_by(PaymentMethod.kind == "cash")).all()
+        by = {bool(k): Decimal(v).quantize(Decimal("0.01")) for k, v in rows}
+        cash, other = by.get(True, Decimal("0.00")), by.get(False, Decimal("0.00"))
+        data["collections"] = {"today": cash + other, "cash": cash, "online": other}
+    if has_permission("cashbook.view"):
+        from services import cash_service
+        data["cash"] = {"in_hand": cash_service.cash_in_hand(bid),
+                        "unclosed_day": (lambda d: d.isoformat() if d else None)(cash_service.last_unclosed_day(bid))}
+    if has_permission("returns.view"):
+        from models import GoodsReturn, GoodsReturnLine
+        pending = db.select(GoodsReturnLine.id).where(GoodsReturnLine.goods_return_id == GoodsReturn.id,
+                                                      GoodsReturnLine.condition == "pending").exists()
+        drafts = (GoodsReturn.business_id == bid, GoodsReturn.status == "draft")
+        data["returns"] = {
+            "to_inspect": scalar(db.select(func.count(GoodsReturn.id)).where(*drafts, pending)),
+            "to_approve": scalar(db.select(func.count(GoodsReturn.id)).where(*drafts, ~pending)),
+        }
     if has_permission("users.view"):
         data["users"] = {"active": scalar(db.select(func.count(User.id)).where(User.business_id == bid, User.is_active.is_(True)))}
     return ok(data)

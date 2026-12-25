@@ -50,7 +50,13 @@ PERMISSIONS = [
     ("returns.create", "Returns", "Create goods returns"),
     ("returns.inspect", "Returns", "Inspect returned items"),
     ("returns.approve", "Returns", "Approve goods returns"),
-    ("returns.settle", "Returns", "Settle returns (credit, adjustment, refund)"),
+    ("returns.settle", "Returns", "Refund customer credit or return value"),
+    ("credit.override", "Payments", "Confirm bills over a customer's credit limit"),
+    ("expenses.view", "Cash & expenses", "View expenses and other income"),
+    ("expenses.manage", "Cash & expenses", "Record and reverse expenses and other income"),
+    ("cashbook.view", "Cash & expenses", "View the cash book"),
+    ("cashbook.manage", "Cash & expenses", "Record bank deposits / withdrawals and close the day"),
+    ("cashbook.reopen", "Cash & expenses", "Reopen a closed day"),
     ("reports.view", "Reports", "View operational reports"),
     ("reports.financial", "Reports", "View financial reports and margins"),
     ("system.view", "System", "View version, backup and update status"),
@@ -69,7 +75,7 @@ DEFAULT_ROLES = [
     {
         "system_key": "manager",
         "name": "Manager",
-        "description": "Purchases, bundles, inventory, billing, dispatch, orders, customers and operational reports.",
+        "description": "Purchases, bundles, inventory, billing, dispatch, orders, collections, returns, cash book and operational reports.",
         "permissions": [
             "dashboard.view", "business.settings.view", "users.view",
             "products.view", "products.manage", "suppliers.view", "suppliers.manage",
@@ -79,7 +85,10 @@ DEFAULT_ROLES = [
             "inventory.view", "inventory.adjust",
             "invoices.view", "invoices.create", "invoices.confirm", "invoices.dispatch", "invoices.cancel",
             "orders.view", "orders.manage",
-            "returns.view", "reports.view",
+            "payments.view", "payments.create", "ledger.view", "credit.override",
+            "returns.view", "returns.create", "returns.inspect", "returns.approve",
+            "expenses.view", "expenses.manage", "cashbook.view", "cashbook.manage",
+            "reports.view",
         ],
     },
     {
@@ -89,7 +98,8 @@ DEFAULT_ROLES = [
         "permissions": [
             "dashboard.view", "customers.view", "customers.manage", "bundles.view",
             "invoices.view", "invoices.create", "invoices.confirm",
-            "payments.view", "payments.create", "orders.view",
+            "payments.view", "payments.create", "ledger.view", "orders.view",
+            "returns.view", "returns.create",
         ],
     },
     {
@@ -107,12 +117,13 @@ DEFAULT_ROLES = [
     {
         "system_key": "accounts",
         "name": "Accounts Staff",
-        "description": "Payments, allocations, ledgers, credit notes, refunds and financial reports.",
+        "description": "Payments, allocations, ledgers, expenses, cash book and financial reports.",
         "permissions": [
             "dashboard.view", "customers.view", "suppliers.view", "invoices.view", "purchases.view",
             "supplier_ledger.view", "supplier_payments.create", "supplier_payments.reverse",
             "payments.view", "payments.create", "payments.reverse", "ledger.view",
-            "returns.view", "returns.settle", "reports.view", "reports.financial",
+            "returns.view", "expenses.view", "expenses.manage", "cashbook.view", "cashbook.manage",
+            "reports.view", "reports.financial",
         ],
     },
 ]

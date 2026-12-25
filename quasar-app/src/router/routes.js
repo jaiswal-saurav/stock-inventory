@@ -169,6 +169,43 @@ const routes = [
         component: () => import('@/pages/sales/OrdersPage.vue'),
         meta: { title: 'Orders & delivery', section: 'Sales', permission: 'orders.view' }
       },
+      // --- Money ----------------------------------------------------------------------
+      {
+        path: 'receivables',
+        name: 'receivables',
+        component: () => import('@/pages/receivables/OutstandingPage.vue'),
+        meta: { title: 'Outstanding', section: 'Money', permission: 'ledger.view' }
+      },
+      {
+        path: 'receipts',
+        name: 'receipts',
+        component: () => import('@/pages/receivables/ReceiptsPage.vue'),
+        meta: { title: 'Receipts & refunds', section: 'Money', permission: 'payments.view' }
+      },
+      {
+        path: 'returns',
+        name: 'goods-returns',
+        component: () => import('@/pages/returns/ReturnsPage.vue'),
+        meta: { title: 'Goods returns', section: 'Sales', permission: 'returns.view' }
+      },
+      {
+        path: 'returns/:id(\\d+)',
+        name: 'goods-return-detail',
+        component: () => import('@/pages/returns/ReturnDetailPage.vue'),
+        meta: { title: 'Goods return', section: 'Sales', permission: 'returns.view' }
+      },
+      {
+        path: 'expenses',
+        name: 'expenses',
+        component: () => import('@/pages/cash/ExpensesPage.vue'),
+        meta: { title: 'Expenses & income', section: 'Money', permission: 'expenses.view' }
+      },
+      {
+        path: 'cash-book',
+        name: 'cash-book',
+        component: () => import('@/pages/cash/CashBookPage.vue'),
+        meta: { title: 'Cash book', section: 'Money', permission: 'cashbook.view' }
+      },
       // --- Administration -----------------------------------------------------------
       {
         path: 'settings/payment-methods',
@@ -220,6 +257,24 @@ const routes = [
     name: 'print-invoice',
     component: () => import('@/pages/sales/InvoicePrintPage.vue'),
     meta: { title: 'Print bill', permission: ['invoices.view', 'orders.view'] }
+  },
+  {
+    path: '/print/customer-statement/:id(\\d+)',
+    name: 'print-customer-statement',
+    component: () => import('@/pages/receivables/CustomerStatementPage.vue'),
+    meta: { title: 'Customer statement', permission: 'ledger.view' }
+  },
+  {
+    path: '/print/receipt/:id(\\d+)',
+    name: 'print-receipt',
+    component: () => import('@/pages/receivables/ReceiptPrintPage.vue'),
+    meta: { title: 'Receipt', permission: 'payments.view' }
+  },
+  {
+    path: '/print/credit-note/:id(\\d+)',
+    name: 'print-credit-note',
+    component: () => import('@/pages/returns/CreditNotePrintPage.vue'),
+    meta: { title: 'Credit note', permission: 'returns.view' }
   },
   {
     path: '/login',

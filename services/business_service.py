@@ -1,8 +1,12 @@
 """Business (tenant) creation and settings."""
+from datetime import date
 from decimal import Decimal
 
-from models import DEFAULT_PAYMENT_METHODS, Business, BusinessSettings, PaymentMethod, Role, User, db
-from utils.http import Conflict
+from models import (
+    DEFAULT_EXPENSE_CATEGORIES, DEFAULT_PAYMENT_METHODS, Business, BusinessSettings, DayClose, ExpenseCategory,
+    PaymentMethod, Role, User, db,
+)
+from utils.http import Conflict, ValidationError
 
 from . import audit
 from .passwords import hash_password
@@ -11,7 +15,8 @@ from .permissions import DEFAULT_ROLES, permissions_by_code, sync_permissions
 BUSINESS_FIELDS = ("name", "legal_name", "phone", "email", "gstin", "address_line1", "address_line2",
                    "city", "state", "state_code", "pincode")
 SETTINGS_FIELDS = ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix",
-                   "return_prefix", "default_invoice_due_days", "label_layout", "max_staff_discount_percent")
+                   "return_prefix", "default_invoice_due_days", "label_layout", "max_staff_discount_percent",
+                   "opening_cash", "cash_start_date")
 
 
 def create_business(*, name, owner_email, owner_password, owner_first_name, owner_last_name=None, **business_fields):
@@ -35,6 +40,8 @@ def create_business(*, name, owner_email, owner_password, owner_first_name, owne
 
     for order, (method_name, kind) in enumerate(DEFAULT_PAYMENT_METHODS):
         db.session.add(PaymentMethod(business_id=business.id, name=method_name, kind=kind, sort_order=order))
+    for category_name, kind in DEFAULT_EXPENSE_CATEGORIES:
+        db.session.add(ExpenseCategory(business_id=business.id, name=category_name, kind=kind))
 
     owner = User(business_id=business.id, email=owner_email, first_name=owner_first_name,
                  last_name=owner_last_name, password_hash=hash_password(owner_password), is_active=True)
@@ -56,6 +63,11 @@ def serialize_settings(business):
 
 def update_settings(business, changes):
     before = serialize_settings(business)
+    cash_fields = {f for f in ("opening_cash", "cash_start_date") if f in changes
+                   and changes[f] != getattr(business.settings, f)}
+    if cash_fields and db.session.execute(DayClose.for_business(business.id).where(DayClose.status == "closed")).first():
+        raise ValidationError("Days are already closed in the cash book, so the opening cash and start date are fixed.",
+                              {f: "Fixed after the first day close" for f in cash_fields})
     for field, value in changes.items():
         if field in BUSINESS_FIELDS:
             setattr(business, field, value)
@@ -64,7 +76,7 @@ def update_settings(business, changes):
                 value = value.quantize(Decimal("0.01"))
             setattr(business.settings, field, value)
     after = serialize_settings(business)
-    plain = lambda v: str(v) if isinstance(v, Decimal) else v  # noqa: E731
+    plain = lambda v: str(v) if isinstance(v, (Decimal, date)) else v  # noqa: E731
     diff = {k: {"from": plain(before[k]), "to": plain(after[k])} for k in after if before[k] != after[k]}
     if diff:
         audit.record("business.settings_updated", entity_type="business", entity_id=business.id, details=diff)
