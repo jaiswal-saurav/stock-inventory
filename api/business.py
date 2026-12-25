@@ -2,7 +2,7 @@ from zoneinfo import available_timezones
 
 from flask import g
 
-from models import Business, db
+from models import LABEL_LAYOUTS, Business, db
 from services import business_service
 from utils.auth import require_permission
 from utils.http import ok
@@ -43,7 +43,8 @@ def update_settings():
          .string("receipt_prefix", max_length=20)
          .string("purchase_prefix", max_length=20)
          .string("return_prefix", max_length=20)
-         .integer("default_invoice_due_days", minimum=0, maximum=365))
+         .integer("default_invoice_due_days", minimum=0, maximum=365)
+         .choice("label_layout", LABEL_LAYOUTS))
     resolve_state(v)
     if v.clean.get("timezone") and v.clean["timezone"] not in available_timezones():
         v.errors["timezone"] = "Unknown timezone"

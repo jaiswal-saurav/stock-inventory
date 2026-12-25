@@ -19,8 +19,11 @@
             <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="inventory"
                    label="Post & receive stock" :loading="posting" @click="confirmPost" />
           </template>
-          <q-btn v-if="isPosted && canBundles" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="inventory_2"
+          <q-btn v-if="isPosted && canBundles" :outline="canPrint" :unelevated="!canPrint" no-caps color="primary"
+                 :class="['si-btn', { 'si-btn-primary': !canPrint }]" icon="inventory_2"
                  :label="`View ${purchase.bundle_count} bundles`" :to="{ name: 'bundles', query: { purchase_id: purchase.id } }" />
+          <q-btn v-if="isPosted && canPrint" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="qr_code_2"
+                 label="Print QR labels" :to="{ name: 'print-labels', query: { purchase_id: purchase.id } }" />
         </template>
       </PageHeader>
 
@@ -228,6 +231,7 @@ export default {
     canManage () { return this.authStore.can('purchases.manage') },
     canReceive () { return this.authStore.can('purchases.receive') },
     canBundles () { return this.authStore.can('bundles.view') },
+    canPrint () { return this.authStore.can('qr.print') },
     isPosted () { return this.purchase?.status === 'posted' },
     editable () { return this.canManage && (!this.purchase || this.purchase.status === 'draft') },
     pageTitle () {
@@ -421,7 +425,13 @@ export default {
       try {
         const { data } = await api.post(`/purchases/${saved.id}/post`, {}, withIdempotency({}, `purchase-post-${saved.id}-${saved.total}`))
         this.setPurchase(data.data)
-        this.$q.notify({ type: 'positive', message: `${data.data.number} posted: ${data.data.bundle_count} bundles in stock` })
+        this.$q.notify({
+          type: 'positive',
+          message: `${data.data.number} posted: ${data.data.bundle_count} bundles in stock`,
+          actions: this.canPrint
+            ? [{ label: 'Print QR labels', color: 'white', noCaps: true, handler: () => this.$router.push({ name: 'print-labels', query: { purchase_id: data.data.id } }) }]
+            : []
+        })
       } catch (err) {
         notifyError(err)
         if (err.status === 409) this.load()

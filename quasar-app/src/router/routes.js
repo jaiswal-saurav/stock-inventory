@@ -71,6 +71,18 @@ const routes = [
         component: () => import('@/pages/inventory/BundlesPage.vue'),
         meta: { title: 'Bundles', section: 'Stock', permission: 'bundles.view' }
       },
+      {
+        path: 'bundles/:id(\\d+)',
+        name: 'bundle-detail',
+        component: () => import('@/pages/inventory/BundleDetailPage.vue'),
+        meta: { title: 'Bundle', section: 'Stock', permission: 'bundles.view' }
+      },
+      {
+        path: 'scan',
+        name: 'scan',
+        component: () => import('@/pages/inventory/ScanPage.vue'),
+        meta: { title: 'Scan bundle', section: 'Stock', permission: 'bundles.view' }
+      },
       // --- Sales --------------------------------------------------------------------
       {
         path: 'customers',
@@ -110,6 +122,13 @@ const routes = [
         meta: { title: 'No access' }
       }
     ]
+  },
+  // Full-screen pages without the app shell (printing)
+  {
+    path: '/print/labels',
+    name: 'print-labels',
+    component: () => import('@/pages/inventory/LabelPrintPage.vue'),
+    meta: { title: 'Print QR labels', permission: 'qr.print' }
   },
   {
     path: '/login',

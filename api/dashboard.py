@@ -4,7 +4,7 @@ from decimal import Decimal
 from flask import g
 from sqlalchemy import func
 
-from models import Bundle, Product, Purchase, SupplierLedgerEntry, User, db
+from models import OPEN_BUNDLE_STATUSES, Bundle, Product, Purchase, SupplierLedgerEntry, User, db
 from utils.auth import has_permission, require_permission
 from utils.http import ok
 
@@ -22,6 +22,9 @@ def dashboard_summary():
             "products": scalar(db.select(func.count(Product.id)).where(Product.business_id == bid, Product.is_active.is_(True))),
             "bundles": scalar(db.select(func.count(Bundle.id)).where(Bundle.business_id == bid, Bundle.pieces_available > 0)),
             "pieces": int(scalar(db.select(func.coalesce(func.sum(Bundle.pieces_available), 0)).where(Bundle.business_id == bid))),
+            # Open bundles whose QR label was never printed
+            "unlabelled": scalar(db.select(func.count(Bundle.id)).where(
+                Bundle.business_id == bid, Bundle.status.in_(OPEN_BUNDLE_STATUSES), Bundle.print_count == 0)),
         }
     if has_permission("purchases.view"):
         data["purchases"] = {

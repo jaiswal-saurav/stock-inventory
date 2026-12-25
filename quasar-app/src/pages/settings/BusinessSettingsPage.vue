@@ -32,8 +32,8 @@
               dense
               :label="f.label"
               :hint="f.hint"
-              :emit-value="f.options === 'states'"
-              :map-options="f.options === 'states'"
+              :emit-value="f.mapped || f.options === 'states'"
+              :map-options="f.mapped || f.options === 'states'"
               :clearable="f.options === 'states' && canManage"
               :options="f.options === 'states' ? lookupsStore.stateOptions : f.options"
               :readonly="!canManage"
@@ -73,6 +73,8 @@ import { useBusinessStore } from '@/stores/business'
 import { useLookupsStore } from '@/stores/lookups'
 import { notifyError } from '@/boot/axios'
 import PageHeader from '@/components/PageHeader.vue'
+
+import { LABEL_LAYOUT_OPTIONS } from '@/config/labels'
 
 const TIMEZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'UTC']
 
@@ -123,6 +125,13 @@ export default {
             { key: 'receipt_prefix', label: 'Receipt prefix' },
             { key: 'purchase_prefix', label: 'Purchase prefix' },
             { key: 'return_prefix', label: 'Goods return prefix' }
+          ]
+        },
+        {
+          title: 'QR labels', icon: 'qr_code_2', hint: 'Default label size when printing bundle QR labels (can be changed at print time).',
+          fields: [
+            { key: 'label_layout', label: 'Label size', mapped: true, wide: true, options: LABEL_LAYOUT_OPTIONS,
+              hint: 'Match the label stock loaded in your printer' }
           ]
         }
       ]

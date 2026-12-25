@@ -8,7 +8,9 @@ from .catalog import Product, ProductCategory  # noqa: F401
 from .partners import Customer, Supplier  # noqa: F401
 from .payments import DEFAULT_PAYMENT_METHODS, PAYMENT_KINDS, PaymentMethod  # noqa: F401
 from .purchasing import Purchase, PurchaseLine, SupplierLedgerEntry, SupplierPayment  # noqa: F401
-from .inventory import BUNDLE_STATUSES, Bundle, StockMovement  # noqa: F401
+from .inventory import (  # noqa: F401
+    BUNDLE_STATUSES, LABEL_LAYOUTS, OPEN_BUNDLE_STATUSES, Bundle, BundleQrCode, QrPrintLog, StockMovement,
+)
 
 # Derived, read-only values (computed by the database, sortable in list endpoints).
 Supplier.balance = column_property(

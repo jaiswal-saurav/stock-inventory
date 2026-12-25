@@ -15,7 +15,10 @@ different state -> IGST. Amounts are rounded half-up to paise per line.
 import secrets
 from decimal import ROUND_HALF_UP, Decimal
 
-from models import Bundle, Business, Product, Purchase, PurchaseLine, StockMovement, Supplier, SupplierLedgerEntry, db, utcnow
+from models import (
+    Bundle, BundleQrCode, Business, Product, Purchase, PurchaseLine, StockMovement, Supplier, SupplierLedgerEntry, db,
+    utcnow,
+)
 from utils.http import BusinessRuleError, Conflict, NotFound, ValidationError
 
 from . import audit
@@ -301,6 +304,8 @@ def post_purchase(business_id, actor, purchase_id):
                 selling_price_per_bundle=line.selling_price_per_bundle, status="available", received_at=now)
             db.session.add(bundle)
             db.session.flush()
+            db.session.add(BundleQrCode(business_id=business_id, bundle_id=bundle.id, token=bundle.qr_token,
+                                        status="active", created_by_id=actor.id))
             db.session.add(StockMovement(
                 business_id=business_id, bundle_id=bundle.id, product_id=line.product_id,
                 movement_type="purchase", quantity=line.pieces_per_bundle, balance_after=line.pieces_per_bundle,

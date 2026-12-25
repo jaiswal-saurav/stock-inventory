@@ -93,7 +93,7 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days. |
+| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size). |
 | PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. |
 | GET | `/payment-methods` | signed in | `?is_active`. Cash, UPI, Bank transfer and Cheque are created with every business. |
 | POST | `/payment-methods` | `business.settings.manage` | `{name, kind}`; kind: cash, upi, bank, cheque, card, other. |
@@ -136,12 +136,20 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 GST: same state (business vs supplier) → CGST + SGST (half each, CGST rounded half-up, SGST the remainder); different
 state → IGST. Each line is rounded to paise; `round_off` (±0.99) lets the total match the supplier's bill.
 
-### Bundles
+### Bundles & QR
+
+A bundle's QR code holds only its random token (no id, price or quantity). One token is active per bundle;
+replacing a lost label revokes the old token, which then scans as 410.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/bundles` | `bundles.view` | `?q` (code, product, SKU, design) `&status&product_id&supplier_id&purchase_id`; sort `code, product, pieces_available, selling_price_per_bundle, received_at, status`. |
-| GET | `/bundles/{id}` | `bundles.view` | With its stock `movements`. |
+| GET | `/bundles` | `bundles.view` | `?q` (code, product, SKU, design) `&status&open=true\|false&printed=true\|false&product_id&supplier_id&purchase_id&parent_id`; sort `code, product, pieces_available, selling_price_per_bundle, received_at, status, print_count`. Rows include `selling_rate_per_piece`, `parent_code`, `print_count`. `purchase_price_per_bundle` / `purchase_rate_per_piece` only with `purchases.view`. |
+| GET | `/bundles/{id}` | `bundles.view` | Plus `qr_token` (active), `movements`, `children` (split-off bundles), `qr_codes` (history; revoked tokens hidden), `print_log` (latest 50). |
+| GET | `/scan/{token}` | `bundles.view` | Resolve a scanned QR. 404 unknown (or another business's); 410 `qr_revoked` for a replaced label, with `details.bundle_id` / `bundle_code`. |
+| POST | `/bundles/{id}/split` | `bundles.split` | **Idempotent.** `{pieces, note?}`. Moves pieces into a new child bundle (`B-` number, new QR, `parent_bundle_id`). Child cost and selling price = parent's per-bundle price × pieces ÷ parent's original pieces, rounded half-up. Writes `split_out` / `split_in` movements; total stock unchanged. Parent with 0 left becomes `split` (closed). 400 more than available; 422 `bundle_not_splittable` when closed. Returns `{parent, child}`. |
+| POST | `/bundles/{id}/qr` | `qr.print` | **Idempotent.** `{reason}`. Revokes the active QR and issues a new one for the same bundle. Audited. |
+| GET | `/bundles/labels` | `qr.print` | `?ids=1,2,3` or `?purchase_id=7` (open bundles). Label data + the business's default `layout`. Reading is not logged. Max 500; 422 `bundle_closed` for closed bundles. |
+| POST | `/bundles/print-log` | `qr.print` | **Idempotent.** `{bundle_ids[], layout, copies?}`, layout `thermal_50x25`, `thermal_75x50` or `a4_24`, copies 1–20. Logs each label as first print or reprint; returns `{printed, reprints}`. The log is append-only. |
 
 ### Supplier accounts
 
@@ -153,7 +161,7 @@ state → IGST. Each line is rounded to paise; `round_off` (±0.99) lets the tot
 | POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?}`. Number `SP-00001`. Future dates rejected. |
 | POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. |
 
-`stock_movements` and `supplier_ledger_entries` are append-only: a database trigger rejects UPDATE and DELETE.
+`stock_movements`, `supplier_ledger_entries` and `qr_print_logs` are append-only: a database trigger rejects UPDATE and DELETE.
 
 ### Idempotency
 

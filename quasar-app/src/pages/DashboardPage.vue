@@ -15,7 +15,7 @@
             <div class="si-section-title">Rollout plan</div>
             <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
           </div>
-          <StatusBadge label="Phase 2 live" tone="success" />
+          <StatusBadge label="Phase 3 live" tone="success" />
         </div>
         <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
           <div v-for="m in live" :key="m.phase"
@@ -81,7 +81,8 @@ export default {
       upcoming: UPCOMING_MODULES,
       live: [
         { phase: 1, label: 'Users, roles & settings' },
-        { phase: 2, label: 'Products, suppliers & purchases' }
+        { phase: 2, label: 'Products, suppliers & purchases' },
+        { phase: 3, label: 'Bundles, QR labels & scanning' }
       ]
     }
   },
@@ -103,7 +104,8 @@ export default {
       const num = v => (v === undefined ? '—' : Number(v).toLocaleString('en-IN'))
       return [
         can('products.view', 'bundles.view') && { label: 'Pieces in stock', value: num(s.stock?.pieces), icon: 'inventory_2',
-          hint: `${num(s.stock?.bundles)} bundles`, to: can('bundles.view') ? { name: 'bundles', query: { status: 'available' } } : null },
+          hint: `${num(s.stock?.bundles)} bundles` + (s.stock?.unlabelled ? ` · ${num(s.stock.unlabelled)} need labels` : ''),
+          to: can('bundles.view') ? { name: 'bundles', query: { status: 'available' } } : null },
         can('products.view') && { label: 'Active products', value: num(s.stock?.products), icon: 'checkroom',
           color: '#7c3aed', shade: '#5b21b6', hint: 'Designs you buy and sell', to: { name: 'products' } },
         can('purchases.view') && { label: 'Draft purchases', value: num(s.purchases?.drafts), icon: 'pending_actions',
@@ -117,6 +119,8 @@ export default {
     quickActions () {
       const can = (...c) => this.authStore.can(...c)
       return [
+        can('bundles.view') && { label: 'Scan a bundle', icon: 'qr_code_scanner', to: { name: 'scan' } },
+        can('qr.print') && { label: 'Print new QR labels', icon: 'print', to: { name: 'bundles', query: { printed: 'false', status: 'available' } } },
         can('purchases.manage') && { label: 'Enter a supplier bill', icon: 'local_shipping', to: { name: 'purchase-new' } },
         can('supplier_payments.create') && { label: 'Record a supplier payment', icon: 'payments', to: { name: 'supplier-payments' } },
         can('products.manage') && { label: 'Manage products', icon: 'checkroom', to: { name: 'products' } },

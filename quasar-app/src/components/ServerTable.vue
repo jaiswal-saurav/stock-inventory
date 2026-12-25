@@ -86,7 +86,10 @@
       :row-key="rowKey"
       :loading="loading"
       :rows-per-page-options="rowsPerPageOptions"
+      :selection="selection"
+      :selected="selected"
       binary-state-sort
+      @update:selected="v => $emit('update:selected', v)"
       @request="onRequest"
     >
       <template v-for="name in passthroughSlots" #[name]="scope" :key="name">
@@ -126,6 +129,7 @@
  * filtered view survives refresh and can be bookmarked.
  *
  * Slots: toolbar-actions, and any QTable slot (body-cell-<name>, header, ...).
+ * Optional row selection: selection="multiple" v-model:selected="rows".
  * Exposes refresh() via a template ref.
  */
 import { api, notifyError } from '@/boot/axios'
@@ -154,10 +158,13 @@ export default {
     syncUrl: { type: Boolean, default: true },
     emptyIcon: { type: String, default: 'inbox' },
     emptyTitle: { type: String, default: 'Nothing here yet' },
-    emptyText: { type: String, default: '' }
+    emptyText: { type: String, default: '' },
+    // Row selection: 'none' | 'single' | 'multiple'; use v-model:selected (rows are kept across pages)
+    selection: { type: String, default: 'none' },
+    selected: { type: Array, default: () => [] }
   },
 
-  emits: ['loaded'],
+  emits: ['loaded', 'update:selected'],
 
   data () {
     return {

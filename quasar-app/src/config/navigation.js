@@ -22,6 +22,7 @@ export const NAV_GROUPS = [
     items: [
       { label: 'Products', icon: 'checkroom', to: { name: 'products' }, permission: 'products.view' },
       { label: 'Categories', icon: 'category', to: { name: 'categories' }, permission: 'products.view' },
+      { label: 'Scan bundle', icon: 'qr_code_scanner', to: { name: 'scan' }, permission: 'bundles.view' },
       { label: 'Bundles', icon: 'inventory_2', to: { name: 'bundles' }, permission: 'bundles.view' }
     ]
   },
@@ -44,7 +45,6 @@ export const NAV_GROUPS = [
 
 /** Modules coming in later phases (shown on the dashboard roadmap). */
 export const UPCOMING_MODULES = [
-  { phase: 3, label: 'Bundles & QR labels', icon: 'qr_code_2' },
   { phase: 4, label: 'Inventory & stock movements', icon: 'inventory_2' },
   { phase: 5, label: 'Billing (POS) & orders', icon: 'point_of_sale' },
   { phase: 6, label: 'Payments, ledger & returns', icon: 'account_balance_wallet' },

@@ -36,6 +36,9 @@ class Business(BaseModel):
 
 class BusinessSettings(BaseModel):
     __tablename__ = "business_settings"
+    __table_args__ = (
+        db.CheckConstraint("label_layout IN ('thermal_50x25', 'thermal_75x50', 'a4_24')", name="label_layout_valid"),
+    )
 
     business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, unique=True)
     currency = db.Column(db.String(3), nullable=False, default="INR")
@@ -45,6 +48,7 @@ class BusinessSettings(BaseModel):
     purchase_prefix = db.Column(db.String(20), nullable=False, default="PUR-")
     return_prefix = db.Column(db.String(20), nullable=False, default="GR-")
     default_invoice_due_days = db.Column(db.Integer, nullable=False, default=0)
+    label_layout = db.Column(db.String(20), nullable=False, default="thermal_50x25", server_default="thermal_50x25")
 
     business = db.relationship("Business", back_populates="settings")
 

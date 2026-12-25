@@ -45,6 +45,10 @@ class Conflict(ApiError):
     status, code = 409, "conflict"
 
 
+class Gone(ApiError):
+    status, code = 410, "gone"
+
+
 class BusinessRuleError(ApiError):
     status, code = 422, "business_rule"
 
