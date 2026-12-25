@@ -75,6 +75,8 @@ export default {
   computed: {
     ...mapStores(useAuthStore),
     canManage () { return this.authStore.can(`${this.kind}s.manage`) },
+    // Amounts owed are shown only to roles with supplier ledger access (the API omits them otherwise).
+    showBalance () { return this.kind === 'supplier' && this.authStore.can('supplier_ledger.view') },
     columns () {
       const cols = [
         { name: 'name', label: this.kind === 'supplier' ? 'Supplier' : 'Customer', field: 'name', align: 'left', sortable: true },
@@ -82,7 +84,7 @@ export default {
         { name: 'city', label: 'City', field: 'city', align: 'left', sortable: true, format: v => v || '—' },
         { name: 'gstin', label: 'GSTIN / state', field: 'gstin', align: 'left' }
       ]
-      if (this.kind === 'supplier') cols.push({ name: 'balance', label: 'We owe', field: 'balance', align: 'right', sortable: true })
+      if (this.showBalance) cols.push({ name: 'balance', label: 'We owe', field: 'balance', align: 'right', sortable: true })
       if (this.kind === 'customer') cols.push({ name: 'credit_limit', label: 'Credit limit', field: 'credit_limit', align: 'right', format: v => (v ? formatINR(v) : '—') })
       cols.push({ name: 'is_active', label: 'Status', field: 'is_active', align: 'left', sortable: true })
       cols.push({ name: 'actions', label: '', field: 'id', align: 'right' })
@@ -90,7 +92,7 @@ export default {
     },
     filters () {
       const f = [{ name: 'is_active', label: 'Status', options: [{ label: 'Active', value: 'true' }, { label: 'Inactive', value: 'false' }] }]
-      if (this.kind === 'supplier') f.push({ name: 'has_balance', label: 'Balance', options: [{ label: 'Amount due', value: 'true' }, { label: 'Settled', value: 'false' }] })
+      if (this.showBalance) f.push({ name: 'has_balance', label: 'Balance', options: [{ label: 'Amount due', value: 'true' }, { label: 'Settled', value: 'false' }] })
       return f
     }
   },

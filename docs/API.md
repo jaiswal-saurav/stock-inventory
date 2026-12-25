@@ -116,7 +116,7 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/suppliers` | `suppliers.view`, `purchases.view` or `supplier_ledger.view` | `?q&is_active&state_code&has_balance`; sort `name, code, city, balance, created_at, is_active`. Rows include `balance` (amount owed). |
+| GET | `/suppliers` | `suppliers.view`, `purchases.view` or `supplier_ledger.view` | `?q&is_active&state_code&has_balance`; sort `name, code, city, balance, created_at, is_active`. Rows include `balance` (amount owed) only for users with `supplier_ledger.view`; without it the `balance` sort and `has_balance` filter return 400. |
 | POST | `/suppliers` | `suppliers.manage` | Code auto-numbered `S-00001`. GSTIN sets `state_code`/`state`; a conflicting state is rejected. `opening_balance` (+ optional `opening_date`) is posted to the supplier ledger and can't be changed later. |
 | GET / PATCH | `/suppliers/{id}` | view / `suppliers.manage` | |
 | GET | `/customers` | `customers.view` | Same filters as suppliers (no balance until Phase 6). |

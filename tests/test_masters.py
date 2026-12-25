@@ -165,3 +165,18 @@ def test_dashboard_summary_respects_permissions(owner_client, client, shop):
     login(client, "billing@a.test")
     billing = client.get("/api/v1/dashboard/summary").get_json()["data"]
     assert "payable" not in billing and "purchases" not in billing
+
+
+def test_supplier_balance_hidden_without_ledger_permission(app, owner_client, shop):
+    from .conftest import make_user
+    from models import Business, User
+    owner_client.post("/api/v1/suppliers", json={"name": "Owed", "opening_balance": "500"})
+    with app.test_request_context():
+        make_user(db.session.get(Business, shop["business_id"]), db.session.get(User, shop["owner_id"]),
+                  "inv@a.test", "inventory")
+    client = app.test_client()
+    login(client, "inv@a.test")
+    rows = client.get("/api/v1/suppliers").get_json()["items"]
+    assert rows and "balance" not in rows[0] and "opening_balance" not in rows[0]
+    assert client.get("/api/v1/suppliers?sort=balance").status_code == 400
+    assert owner_client.get("/api/v1/suppliers").get_json()["items"][0]["balance"] == "500.00"

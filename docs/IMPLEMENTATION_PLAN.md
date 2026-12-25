@@ -106,7 +106,7 @@ Phase 1 notes:
 - Tailwind preflight is disabled so it doesn't fight Quasar's base styles.
 - Dev database is `stock_inventory` (the earlier `inventory` database is untouched and no longer used).
 
-| 2 | Done 2026-12-25 (branch `phase-2-masters-purchasing`) | 65 backend tests pass (30 new), incl. the exit test "5 × 10-piece bundles → 5 bundles, 50 pieces", GST CGST/SGST/IGST and round-off, duplicate supplier bills, idempotent and concurrent posting (3 threads → stock created once), append-only ledger triggers, running supplier balance across pages, per-business isolation and role checks; migration downgrade/upgrade verified; production frontend build passes; browser walk-through on a throwaway database: category → product → supplier (GSTIN → state) → purchase draft → post → 5 bundles / 50 pieces → supplier ledger ₹15,250 → payment → reversal → dashboard |
+| 2 | Done 2026-12-25 (branch `phase-2-masters-purchasing`) | 66 backend tests pass (31 new), incl. the exit test "5 × 10-piece bundles → 5 bundles, 50 pieces", GST CGST/SGST/IGST and round-off, duplicate supplier bills, idempotent and concurrent posting (3 threads → stock created once), append-only ledger triggers, running supplier balance across pages, per-business isolation and role checks (incl. supplier balances hidden without `supplier_ledger.view`); migration downgrade/upgrade verified; production frontend build passes; browser walk-through on a throwaway database: category → product → supplier (GSTIN → state) → purchase draft → post → 5 bundles / 50 pieces → supplier ledger ₹15,250 → payment → reversal → dashboard |
 
 Phase 2 notes:
 - Delivered: categories, products (live stock), suppliers (balance, ledger, payments), customers (credit limit), payment

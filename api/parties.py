@@ -3,7 +3,7 @@ from flask import g, jsonify
 
 from models import Customer, Supplier, db
 from services import party_service
-from utils.auth import require_permission
+from utils.auth import has_permission, require_permission
 from utils.http import ok
 from utils.india import resolve_state
 from utils.listing import paginate, parse_bool
@@ -37,39 +37,45 @@ def _party_validator(kind, body, creating):
     return v.validate()
 
 
+def _show_balance(kind):
+    """Money owed to a supplier is visible only with supplier_ledger.view (not to e.g. inventory staff)."""
+    return kind == "supplier" and has_permission("supplier_ledger.view")
+
+
 def _register(kind, model, base, view_perm, manage_perm, extra_view=()):
     def list_view():
         stmt = db.select(model).where(model.business_id == g.business_id)
         sortable = {"name": model.name, "code": model.code, "city": model.city,
                     "created_at": model.created_at, "is_active": model.is_active}
-        if kind == "supplier":
+        show_balance = _show_balance(kind)
+        if show_balance:
             stmt = stmt.options(db.undefer(Supplier.balance))
             sortable["balance"] = Supplier.balance
         filters = {
             "is_active": lambda s, raw: s.where(model.is_active.is_(parse_bool(raw, "is_active"))),
             "state_code": lambda s, raw: s.where(model.state_code == raw),
         }
-        if kind == "supplier":
+        if show_balance:
             filters["has_balance"] = lambda s, raw: s.where(
                 (Supplier.balance != 0) if parse_bool(raw, "has_balance") else (Supplier.balance == 0))
         return jsonify(paginate(
             stmt, sortable=sortable, default_sort="name",
             searchable=(model.name, model.code, model.phone, model.contact_person, model.gstin, model.city),
             filters=filters,
-            serialize=lambda p: party_service.serialize_party(kind, p, with_balance=True),
+            serialize=lambda p: party_service.serialize_party(kind, p, with_balance=show_balance),
         ))
 
     def create_view():
         party = party_service.create_party(kind, g.business_id, g.user, _party_validator(kind, json_body(), True))
-        return ok(party_service.serialize_party(kind, party, with_balance=True), 201)
+        return ok(party_service.serialize_party(kind, party, with_balance=_show_balance(kind)), 201)
 
     def get_view(party_id):
         return ok(party_service.serialize_party(kind, party_service.get_party(kind, g.business_id, party_id),
-                                                with_balance=True))
+                                                with_balance=_show_balance(kind)))
 
     def update_view(party_id):
         party = party_service.update_party(kind, g.business_id, party_id, _party_validator(kind, json_body(), False))
-        return ok(party_service.serialize_party(kind, party, with_balance=True))
+        return ok(party_service.serialize_party(kind, party, with_balance=_show_balance(kind)))
 
     perms = (view_perm,) + tuple(extra_view)
     api_v1.add_url_rule(base, f"list_{kind}s", require_permission(*perms)(list_view), methods=["GET"])

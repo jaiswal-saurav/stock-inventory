@@ -20,7 +20,9 @@ KINDS = {
 
 def serialize_party(kind, party, with_balance=False):
     data = {field: getattr(party, field) for field in KINDS[kind]["fields"]}
-    data.update({"id": party.id, "opening_balance": party.opening_balance, "created_at": _iso(party.created_at)})
+    data.update({"id": party.id, "created_at": _iso(party.created_at)})
+    if kind == "customer" or with_balance:
+        data["opening_balance"] = party.opening_balance
     if with_balance and kind == "supplier":
         data["balance"] = Decimal(party.balance or 0).quantize(Decimal("0.01"))
     return data
