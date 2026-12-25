@@ -20,12 +20,17 @@
                :error="!!errors.color" :error-message="errors.color" />
     </div>
 
-    <div class="si-eyebrow tw-mt-3 tw-mb-2">Tax</div>
+    <div class="si-eyebrow tw-mt-3 tw-mb-2">Tax &amp; stock alert</div>
     <div class="tw-grid sm:tw-grid-cols-3 tw-gap-x-4 tw-gap-y-1">
       <q-input v-model="form.hsn_code" class="si-field" outlined dense label="HSN code" hint="4, 6 or 8 digits"
                :error="!!errors.hsn_code" :error-message="errors.hsn_code" />
       <q-select v-model="form.gst_rate" class="si-field" outlined dense label="GST rate *" :options="gstRates"
                 emit-value map-options :error="!!errors.gst_rate" :error-message="errors.gst_rate" />
+      <q-input v-model.number="form.reorder_level" class="si-field" outlined dense type="number" min="0"
+               label="Low-stock alert at (pcs)" hint="Warn when available pieces fall to this. Blank = no alert"
+               :error="!!errors.reorder_level" :error-message="errors.reorder_level">
+        <template #prepend><q-icon name="notifications_active" size="18px" class="tw-text-amber-500" /></template>
+      </q-input>
     </div>
 
     <div class="si-eyebrow tw-mt-3 tw-mb-2">Bundle defaults <span class="tw-normal-case tw-font-normal si-muted">(suggested on new purchases)</span></div>
@@ -51,7 +56,8 @@ import RemoteSelect from '@/components/RemoteSelect.vue'
 
 const EMPTY = {
   name: '', sku: '', category_id: null, design_no: '', fabric: '', color: '', hsn_code: '', gst_rate: '5.00',
-  default_pieces_per_bundle: '', purchase_price_per_bundle: '', selling_price_per_bundle: '', description: '', is_active: true
+  default_pieces_per_bundle: '', purchase_price_per_bundle: '', selling_price_per_bundle: '', description: '', is_active: true,
+  reorder_level: ''
 }
 
 export default {

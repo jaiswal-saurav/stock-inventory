@@ -13,6 +13,8 @@ A bundle is the physical, labelled packet; pieces are the stock unit. Rules:
 import secrets
 from decimal import ROUND_HALF_UP, Decimal
 
+from sqlalchemy import func
+
 from models import (
     OPEN_BUNDLE_STATUSES, Bundle, BundleQrCode, BusinessSettings, PurchaseLine, QrPrintLog, StockAdjustment,
     StockMovement, db, utcnow,
@@ -77,6 +79,15 @@ def _user_name(user_id, names):
     return names.get(user_id) if user_id else None
 
 
+def product_stock(business_id, bundle):
+    """Product-level stock, so scanning a bundle can warn when the design is running low."""
+    from services.catalog_service import is_low
+    available = int(db.session.execute(db.select(func.coalesce(func.sum(Bundle.pieces_available), 0)).where(
+        Bundle.business_id == business_id, Bundle.product_id == bundle.product_id)).scalar_one())
+    return {"available_pieces": available, "reorder_level": bundle.product.reorder_level,
+            "low_stock": is_low(bundle.product.reorder_level, available)}
+
+
 def bundle_detail(business_id, bundle, with_cost=False):
     """Bundle with its movements, lineage, QR history and print log."""
     from models import User
@@ -112,6 +123,7 @@ def bundle_detail(business_id, bundle, with_cost=False):
     data["print_log"] = [{"id": p.id, "printed_at": _iso(p.printed_at), "printed_by": _user_name(p.printed_by_id, names),
                           "layout": p.layout, "copies": p.copies, "is_reprint": p.is_reprint} for p in prints]
     data["qr_token"] = bundle.qr_token
+    data["product_stock"] = product_stock(business_id, bundle)
     if with_cost:
         # Lets the adjustment dialog preview a supplier-return debit note (cost share + GST at this rate).
         line = db.session.get(PurchaseLine, bundle.purchase_line_id) if bundle.purchase_line_id else None

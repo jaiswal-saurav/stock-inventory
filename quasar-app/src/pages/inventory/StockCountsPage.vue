@@ -73,9 +73,9 @@ export default {
         { name: 'number', label: 'Count', field: 'number', align: 'left', sortable: true },
         { name: 'started_at', label: 'Started', field: r => `${formatDateTime(r.started_at)} · ${r.started_by || ''}`, align: 'left' },
         { name: 'counted_bundles', label: 'Bundles counted', field: 'counted_bundles', align: 'right' },
-        { name: 'differences', label: 'Differences', field: 'differences', align: 'left' },
+        { name: 'differences', label: 'Differences', field: 'differences', align: 'left', exportValue: r => r.differences },
         { name: 'finished_at', label: 'Closed', field: r => r.finished_at ? `${formatDateTime(r.finished_at)} · ${r.finished_by || ''}` : '—', align: 'left' },
-        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true }
+        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true, exportValue: r => COUNT_STATUS[r.status][0] }
       ],
       filters: [
         { name: 'status', label: 'Status', options: Object.entries(COUNT_STATUS).map(([value, [label]]) => ({ label, value })) }

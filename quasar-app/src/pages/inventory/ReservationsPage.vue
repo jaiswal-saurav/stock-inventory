@@ -45,7 +45,7 @@ export default {
         { name: 'pieces', label: 'Pieces', field: 'pieces', align: 'right', sortable: true },
         { name: 'reference', label: 'For', field: r => r.reference_type ? `${r.reference_type} #${r.reference_id}` : (r.note || '—'), align: 'left' },
         { name: 'closed_at', label: 'Closed', field: 'closed_at', align: 'left', format: v => formatDateTime(v) },
-        { name: 'status', label: 'Status', field: 'status', align: 'left' }
+        { name: 'status', label: 'Status', field: 'status', align: 'left', exportValue: r => RESERVATION_STATUS[r.status][0] }
       ],
       filters: [
         { name: 'status', label: 'Status', options: Object.entries(RESERVATION_STATUS).map(([value, [label]]) => ({ label, value })) }

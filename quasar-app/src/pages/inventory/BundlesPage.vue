@@ -97,9 +97,9 @@ export default {
       }
       cols.push(
         { name: 'selling_price_per_bundle', label: 'Selling price', field: 'selling_price_per_bundle', align: 'right', sortable: true, format: formatINR },
-        { name: 'print_count', label: 'Label', field: 'print_count', align: 'left', sortable: true },
+        { name: 'print_count', label: 'Labels printed', field: 'print_count', align: 'left', sortable: true },
         { name: 'received_at', label: 'Received', field: 'received_at', align: 'left', sortable: true, format: v => formatDate(v) },
-        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true }
+        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true, exportValue: r => this.statusLabel(r.status) }
       )
       return cols
     },

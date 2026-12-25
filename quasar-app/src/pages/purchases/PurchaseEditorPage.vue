@@ -186,6 +186,27 @@
               Match the total to the supplier's bill using round off (±0.99). The server recalculates on save.
             </div>
           </div>
+
+          <!-- Payment status (posted bills, users who may see supplier balances) -->
+          <div v-if="purchase && purchase.payment" class="si-card tw-p-5 tw-mt-5">
+            <div class="tw-flex tw-items-center tw-justify-between tw-mb-3">
+              <div class="si-section-title">Payment</div>
+              <StatusBadge v-bind="billBadge" />
+            </div>
+            <div class="tw-h-2 tw-rounded-full tw-bg-slate-100 tw-overflow-hidden">
+              <div class="tw-h-full tw-rounded-full tw-bg-emerald-500" :style="{ width: `${paidPct}%` }" />
+            </div>
+            <dl class="tw-m-0 tw-mt-3 tw-grid tw-gap-1.5 tw-text-sm">
+              <div class="tw-flex tw-justify-between"><dt class="si-muted">Paid</dt><dd class="tw-m-0 tw-text-emerald-700 tw-font-medium">{{ formatINR(purchase.payment.paid) }}</dd></div>
+              <div class="tw-flex tw-justify-between"><dt class="si-muted">Still owed</dt><dd class="tw-m-0 tw-font-semibold">{{ formatINR(purchase.payment.outstanding) }}</dd></div>
+            </dl>
+            <div v-if="purchase.payment.allocations.length" class="tw-mt-3 tw-pt-3 tw-border-t tw-border-dashed tw-border-slate-200 tw-grid tw-gap-1 tw-text-xs">
+              <div v-for="a in purchase.payment.allocations" :key="a.id" class="tw-flex tw-justify-between" :class="a.voided ? 'tw-line-through tw-text-slate-400' : 'tw-text-slate-600'">
+                <span><span class="tw-font-mono">{{ a.reference_no }}</span> · {{ a.entry_type === 'supplier_return' ? 'goods returned' : formatDate(a.entry_date) }}</span>
+                <span class="tw-tabular-nums">{{ formatINR(a.amount) }}</span>
+              </div>
+            </div>
+          </div>
         </aside>
       </div>
     </template>
@@ -196,7 +217,7 @@
 import { mapStores } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { api, notifyError, withIdempotency } from '@/boot/axios'
-import { formatDateTime, formatINR } from '@/utils/format'
+import { formatDate, formatDateTime, formatINR } from '@/utils/format'
 import { fromPaise, lineAmounts, toPaise } from '@/utils/money'
 import PageHeader from '@/components/PageHeader.vue'
 import RemoteSelect from '@/components/RemoteSelect.vue'
@@ -233,6 +254,11 @@ export default {
     canBundles () { return this.authStore.can('bundles.view') },
     canPrint () { return this.authStore.can('qr.print') },
     isPosted () { return this.purchase?.status === 'posted' },
+    paidPct () { const p = this.purchase.payment; return Math.min(100, (Number(p.paid) / Number(p.amount)) * 100) },
+    billBadge () {
+      const s = this.purchase.payment.status
+      return { label: { unpaid: 'Unpaid', partly_paid: 'Partly paid', paid: 'Paid' }[s], tone: { unpaid: 'danger', partly_paid: 'warning', paid: 'success' }[s] }
+    },
     editable () { return this.canManage && (!this.purchase || this.purchase.status === 'draft') },
     pageTitle () {
       if (!this.purchase) return 'New purchase'
@@ -287,6 +313,7 @@ export default {
   methods: {
     formatINR,
     formatDateTime,
+    formatDate,
     fromPaise,
 
     emptyForm () {

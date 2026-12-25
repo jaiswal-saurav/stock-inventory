@@ -47,6 +47,12 @@ const routes = [
         meta: { title: 'Supplier', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
       },
       {
+        path: 'supplier-bills',
+        name: 'supplier-bills',
+        component: () => import('@/pages/accounts/SupplierBillsPage.vue'),
+        meta: { title: 'Supplier bills', section: 'Purchasing', permission: 'supplier_ledger.view' }
+      },
+      {
         path: 'supplier-payments',
         name: 'supplier-payments',
         component: () => import('@/pages/accounts/SupplierPaymentsPage.vue'),
@@ -166,6 +172,12 @@ const routes = [
     name: 'print-labels',
     component: () => import('@/pages/inventory/LabelPrintPage.vue'),
     meta: { title: 'Print QR labels', permission: 'qr.print' }
+  },
+  {
+    path: '/print/supplier-statement/:id(\\d+)',
+    name: 'print-supplier-statement',
+    component: () => import('@/pages/accounts/SupplierStatementPage.vue'),
+    meta: { title: 'Supplier statement', permission: 'supplier_ledger.view' }
   },
   {
     path: '/login',

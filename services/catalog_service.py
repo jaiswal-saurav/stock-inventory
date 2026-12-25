@@ -7,7 +7,7 @@ from .sequences import next_number
 
 PRODUCT_FIELDS = ("category_id", "sku", "name", "design_no", "fabric", "color", "hsn_code", "gst_rate",
                   "default_pieces_per_bundle", "purchase_price_per_bundle", "selling_price_per_bundle",
-                  "description", "is_active")
+                  "description", "is_active", "reorder_level")
 
 
 def _iso(dt):
@@ -115,12 +115,23 @@ def serialize_product(product, with_stock=True):
         "selling_price_per_bundle": product.selling_price_per_bundle,
         "description": product.description,
         "is_active": product.is_active,
+        "reorder_level": product.reorder_level,
         "created_at": _iso(product.created_at),
     }
     if with_stock:
         data["available_pieces"] = int(product.available_pieces or 0)
         data["available_bundles"] = int(product.available_bundles or 0)
+        data["low_stock"] = is_low(product.reorder_level, data["available_pieces"])
     return data
+
+
+def is_low(reorder_level, available):
+    """Low stock: a reorder level is set and available pieces are at or below it."""
+    return bool(reorder_level) and available <= reorder_level
+
+
+def low_stock_clause(available_expr):
+    return (Product.reorder_level > 0) & (available_expr <= Product.reorder_level)
 
 
 def get_product(business_id, product_id, for_update=False):

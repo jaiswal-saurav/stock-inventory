@@ -14,6 +14,7 @@ export const NAV_GROUPS = [
     items: [
       { label: 'Purchases', icon: 'local_shipping', to: { name: 'purchases' }, permission: 'purchases.view' },
       { label: 'Suppliers', icon: 'factory', to: { name: 'suppliers' }, permission: ['suppliers.view', 'supplier_ledger.view'] },
+      { label: 'Supplier bills', icon: 'request_quote', to: { name: 'supplier-bills' }, permission: 'supplier_ledger.view' },
       { label: 'Supplier payments', icon: 'payments', to: { name: 'supplier-payments' }, permission: 'supplier_ledger.view' }
     ]
   },

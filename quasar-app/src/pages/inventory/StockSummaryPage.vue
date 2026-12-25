@@ -66,6 +66,7 @@
       <template #body-cell-available="props">
         <q-td :props="props">
           <span :class="['tw-font-semibold tw-tabular-nums', props.value ? 'tw-text-slate-900' : 'tw-text-red-600']">{{ num(props.value) }}</span>
+          <div v-if="props.row.low_stock" class="tw-text-xs tw-text-amber-700"><q-icon name="notifications_active" size="12px" /> Low (alert at {{ props.row.reorder_level }})</div>
         </q-td>
       </template>
       <template #body-cell-set_aside="props">
@@ -132,7 +133,7 @@ export default {
         { name: 'bundles', label: 'Open bundles', field: 'bundles', align: 'right', sortable: true },
         { name: 'available', label: 'Available', field: 'available', align: 'right', sortable: true },
         { name: 'reserved', label: 'Reserved', field: 'reserved', align: 'right', sortable: true, format: v => v || '—' },
-        { name: 'set_aside', label: 'Set aside', field: 'damaged', align: 'right' },
+        { name: 'set_aside', label: 'Set aside', field: 'damaged', align: 'right', exportValue: r => r.damaged + r.quarantined },
         { name: 'sold', label: 'Sold', field: 'sold', align: 'right', sortable: true, format: v => v || '—' }
       ]
       if (this.authStore.can('purchases.view')) {
@@ -144,7 +145,7 @@ export default {
     filters () {
       return [
         { name: 'stock', label: 'Stock', options: [
-          { label: 'In stock', value: 'in_stock' }, { label: 'Out of stock', value: 'out_of_stock' }, { label: 'Has set-aside pieces', value: 'set_aside' }] },
+          { label: 'In stock', value: 'in_stock' }, { label: 'Low stock', value: 'low' }, { label: 'Out of stock', value: 'out_of_stock' }, { label: 'Has set-aside pieces', value: 'set_aside' }] },
         { name: 'category_id', label: 'Category', type: 'remote', endpoint: '/categories' }
       ]
     }

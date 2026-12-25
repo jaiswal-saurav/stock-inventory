@@ -321,6 +321,9 @@ def post_purchase(business_id, actor, purchase_id):
             narration=f"Purchase {purchase.number}" + (f" (bill {purchase.supplier_invoice_no})"
                                                        if purchase.supplier_invoice_no else ""),
             created_by_id=actor.id))
+        db.session.flush()
+        from . import supplier_account_service
+        supplier_account_service.auto_apply(business_id, supplier.id, actor)  # use any advance paid to this supplier
 
     audit.record("purchase.posted", entity_type="purchase", entity_id=purchase.id,
                  details={"number": purchase.number, "bundles": bundle_count, "total": str(purchase.total)})

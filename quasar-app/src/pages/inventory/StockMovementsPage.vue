@@ -47,8 +47,9 @@ export default {
       columns: [
         { name: 'created_at', label: 'When', field: 'created_at', align: 'left', sortable: true, format: v => formatDateTime(v) },
         { name: 'bundle', label: 'Bundle', field: 'bundle_code', align: 'left', sortable: true },
-        { name: 'movement_type', label: 'What', field: 'movement_type', align: 'left' },
-        { name: 'bucket', label: 'Stock', field: 'bucket', align: 'left' },
+        { name: 'movement_type', label: 'What', field: 'movement_type', align: 'left', exportValue: r => MOVEMENT_TYPES[r.movement_type] || r.movement_type },
+        { name: 'bucket', label: 'Stock', field: 'bucket', align: 'left', exportValue: r => (BUCKETS[r.bucket] || [r.bucket])[0] },
+        { name: 'product', label: 'Product', field: 'product_name', align: 'left', classes: 'tw-hidden', headerClasses: 'tw-hidden' },
         { name: 'quantity', label: 'Pieces', field: 'quantity', align: 'right', sortable: true },
         { name: 'balance_after', label: 'Balance', field: 'balance_after', align: 'right' },
         { name: 'user', label: 'By', field: r => r.user || 'System', align: 'left' },

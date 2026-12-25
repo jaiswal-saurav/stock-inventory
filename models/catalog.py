@@ -25,6 +25,7 @@ class Product(BusinessScopedMixin, BaseModel):
                            name="purchase_price_non_negative"),
         db.CheckConstraint("selling_price_per_bundle IS NULL OR selling_price_per_bundle >= 0",
                            name="selling_price_non_negative"),
+        db.CheckConstraint("reorder_level IS NULL OR reorder_level >= 0", name="reorder_level_non_negative"),
     )
 
     business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -42,5 +43,7 @@ class Product(BusinessScopedMixin, BaseModel):
     selling_price_per_bundle = db.Column(db.Numeric(12, 2))
     description = db.Column(db.Text)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    # Low-stock alert when available pieces fall to this level or below (NULL/0 = no alert).
+    reorder_level = db.Column(db.Integer)
 
     category = db.relationship("ProductCategory", lazy="joined")

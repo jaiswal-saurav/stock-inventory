@@ -7,7 +7,7 @@ from models import (
     ADJUSTMENT_ACTIONS, ADJUSTMENT_STATUSES, RESERVATION_STATUSES, STOCK_BUCKETS, Bundle, Product, StockAdjustment,
     StockCount, StockMovement, StockReservation, User, db,
 )
-from services import inventory_service as svc
+from services import catalog_service, inventory_service as svc
 from utils.auth import has_permission, require_permission
 from utils.http import ValidationError, ok
 from utils.idempotency import atomic_idempotent
@@ -60,14 +60,17 @@ def inventory_summary():
             return stmt.having(func.sum(Bundle.pieces_available) == 0)
         if raw == "set_aside":
             return stmt.having(func.sum(Bundle.pieces_damaged + Bundle.pieces_quarantined) > 0)
+        if raw == "low":
+            return stmt.having(catalog_service.low_stock_clause(func.sum(Bundle.pieces_available)))
         raise ValidationError("Unknown stock filter", {"stock": "invalid"})
 
     def serialize(row):
         product = row[0]
         data = {"product_id": product.id, "name": product.name, "sku": product.sku, "design_no": product.design_no,
-                "color": product.color, "bundles": row.bundles,
+                "color": product.color, "bundles": row.bundles, "reorder_level": product.reorder_level,
                 **{name: int(getattr(row, name)) for name in sums}}
         data["on_hand"] = data["available"] + data["reserved"] + data["damaged"] + data["quarantined"]
+        data["low_stock"] = catalog_service.is_low(product.reorder_level, data["available"])
         if with_cost:
             data["value_at_cost"] = row.value_at_cost
         return data

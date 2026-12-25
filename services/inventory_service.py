@@ -137,6 +137,22 @@ def serialize_adjustment(a, names=None, with_value=False):
     return data
 
 
+def _settle_return(business_id, supplier_id, bundle, entry, actor):
+    """A debit note first reduces the bill the goods came on, then anything else open (oldest first)."""
+    from . import supplier_account_service as accounts
+    accounts.lock_supplier(business_id, supplier_id)
+    if bundle.purchase_id:
+        bill = db.session.execute(db.select(SupplierLedgerEntry.id).where(
+            SupplierLedgerEntry.business_id == business_id, SupplierLedgerEntry.entry_type == "purchase",
+            SupplierLedgerEntry.reference_id == bundle.purchase_id)).scalar_one_or_none()
+        outstanding = dict(accounts._open_bills(business_id, supplier_id)).get(bill)
+        if outstanding:
+            accounts.allocate_to_bills(business_id, supplier_id, entry,
+                                       [{"bill_id": bill, "amount": min(Decimal(outstanding), entry.debit)}], actor,
+                                       is_auto=True)
+    accounts.auto_apply(business_id, supplier_id, actor)
+
+
 def get_adjustment(business_id, adjustment_id, for_update=False):
     stmt = db.select(StockAdjustment).where(StockAdjustment.business_id == business_id,
                                             StockAdjustment.id == adjustment_id)
@@ -198,12 +214,15 @@ def _apply(business_id, actor, adj, note=None):
         taxable, tax, total = supplier_return_value(bundle, adj.pieces)
         adj.debit_amount = total
         if total > 0:
-            db.session.add(SupplierLedgerEntry(
+            entry = SupplierLedgerEntry(
                 business_id=business_id, supplier_id=adj.supplier_id, entry_date=business_today(business_id),
                 entry_type="supplier_return", reference_type="stock_adjustment", reference_id=adj.id,
                 reference_no=adj.number, debit=total, credit=Decimal("0"),
                 narration=f"Goods returned: {adj.pieces} pcs of {bundle.code} ({bundle.product.name})"[:255],
-                created_by_id=actor.id))
+                created_by_id=actor.id)
+            db.session.add(entry)
+            db.session.flush()
+            _settle_return(business_id, adj.supplier_id, bundle, entry, actor)
     adj.status, adj.decided_by_id, adj.decided_at = "approved", actor.id, now
     adj.decision_note = (note or "").strip()[:255] or None
     audit.record("stock_adjustment.approved", entity_type="stock_adjustment", entity_id=adj.id,

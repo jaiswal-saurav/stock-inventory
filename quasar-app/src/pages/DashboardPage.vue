@@ -105,7 +105,8 @@ export default {
       const num = v => (v === undefined ? '—' : Number(v).toLocaleString('en-IN'))
       return [
         can('products.view', 'bundles.view') && { label: 'Pieces in stock', value: num(s.stock?.pieces), icon: 'inventory_2',
-          hint: `${num(s.stock?.bundles)} bundles` + (s.stock?.unlabelled ? ` · ${num(s.stock.unlabelled)} need labels` : ''),
+          hint: `${num(s.stock?.bundles)} bundles` + (s.stock?.unlabelled ? ` · ${num(s.stock.unlabelled)} need labels` : '') +
+            (s.stock?.low_stock ? ` · ${num(s.stock.low_stock)} low` : ''),
           to: can('bundles.view') ? { name: 'bundles', query: { status: 'available' } } : null },
         can('products.view') && { label: 'Active products', value: num(s.stock?.products), icon: 'checkroom',
           color: '#7c3aed', shade: '#5b21b6', hint: 'Designs you buy and sell', to: { name: 'products' } },
@@ -129,6 +130,9 @@ export default {
         can('inventory.approve') && s.inventory?.pending_adjustments > 0 && {
           label: `Approve ${s.inventory.pending_adjustments} stock adjustment${s.inventory.pending_adjustments === 1 ? '' : 's'}`,
           icon: 'task_alt', to: { name: 'stock-adjustments', query: { status: 'pending' } } },
+        can('products.view') && s.stock?.low_stock > 0 && {
+          label: `${s.stock.low_stock} design${s.stock.low_stock === 1 ? ' is' : 's are'} running low`,
+          icon: 'notifications_active', to: { name: 'products', query: { stock: 'low' } } },
         can('inventory.view') && { label: 'Stock summary', icon: 'stacked_bar_chart', to: { name: 'stock' } },
         can('inventory.adjust') && { label: 'Start a stock count', icon: 'fact_check', to: { name: 'stock-counts' } },
         can('qr.print') && { label: 'Print new QR labels', icon: 'print', to: { name: 'bundles', query: { printed: 'false', status: 'available' } } },

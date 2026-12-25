@@ -78,7 +78,8 @@ def get_bundle(bundle_id):
 @require_permission("bundles.view")
 def scan_bundle(token):
     """Resolve a scanned QR token: 404 unknown, 410 replaced label (details name the bundle)."""
-    return ok(_serialize(bundle_service.scan(g.business_id, token)))
+    bundle = bundle_service.scan(g.business_id, token)
+    return ok({**_serialize(bundle), "product_stock": bundle_service.product_stock(g.business_id, bundle)})
 
 
 @api_v1.post("/bundles/<int:bundle_id>/split")

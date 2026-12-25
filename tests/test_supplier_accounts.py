@@ -31,7 +31,7 @@ def test_payment_reduces_balance_and_is_idempotent(app, owner_client):
 
     summary = owner_client.get(f"/api/v1/suppliers/{s['id']}/summary").get_json()["data"]
     assert summary == {"opening": "10000.00", "purchased": "0.00", "paid": "2500.50", "returned": "0.00",
-                       "balance": "7499.50"}
+                       "balance": "7499.50", "advance": "0.00", "open_bills": 1, "oldest_open_bill_date": "2026-12-01"}
 
 
 def test_payment_validation(owner_client):

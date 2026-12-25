@@ -141,3 +141,33 @@ class SupplierPayment(BusinessScopedMixin, BaseModel):
     supplier = db.relationship("Supplier", lazy="joined")
     payment_method = db.relationship("PaymentMethod", lazy="joined")
     created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+
+class SupplierAllocation(BusinessScopedMixin, db.Model):
+    """Which bill a payment (or debit note) settles.
+
+    A *bill* is a credit ledger entry (posted purchase, or an opening balance owed).
+    A *credit* is a debit ledger entry (payment, goods returned, or an opening advance).
+    Bill outstanding = bill amount - active allocations to it; a credit's unallocated part is an advance.
+    After every change the service keeps, per supplier: no open bill while an unallocated credit exists.
+    Allocations are only ever voided (when a payment is reversed), never edited.
+    """
+
+    __tablename__ = "supplier_allocations"
+    __table_args__ = (
+        db.CheckConstraint("amount > 0", name="amount_positive"),
+        db.Index("ix_supplier_allocations_bill", "bill_entry_id", postgresql_where=db.text("voided_at IS NULL")),
+        db.Index("ix_supplier_allocations_credit", "credit_entry_id", postgresql_where=db.text("voided_at IS NULL")),
+    )
+
+    id = db.Column(db.BigInteger, primary_key=True)
+    business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="RESTRICT"), nullable=False, index=True)
+    bill_entry_id = db.Column(db.BigInteger, db.ForeignKey("supplier_ledger_entries.id", ondelete="RESTRICT"), nullable=False)
+    credit_entry_id = db.Column(db.BigInteger, db.ForeignKey("supplier_ledger_entries.id", ondelete="RESTRICT"),
+                                nullable=False)
+    amount = db.Column(db.Numeric(14, 2), nullable=False)
+    is_auto = db.Column(db.Boolean, nullable=False, default=True)  # False = chosen by the user
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    voided_at = db.Column(db.DateTime(timezone=True))

@@ -5,7 +5,8 @@ const MINI_KEY = 'si.ui.drawerMini'
 /** UI-only state: drawer and safe display preferences. No business data. */
 export const useUiStore = defineStore('ui', {
   state: () => ({
-    drawerOpen: true,
+    // Closed on phones/tablets (Quasar shows it as an overlay below 1024 px); open on desktop.
+    drawerOpen: typeof window === 'undefined' || window.innerWidth >= 1024,
     drawerMini: localStorage.getItem(MINI_KEY) === '1'
   }),
 

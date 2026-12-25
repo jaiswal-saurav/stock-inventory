@@ -3,7 +3,7 @@ from flask import g, jsonify
 from models import Purchase, Supplier, db
 from services import purchase_service
 from services.clock import business_today
-from utils.auth import require_permission
+from utils.auth import has_permission, require_permission
 from utils.http import ValidationError, ok
 from utils.idempotency import atomic_idempotent
 from utils.listing import paginate
@@ -95,7 +95,16 @@ def create_purchase():
 @require_permission("purchases.view")
 def get_purchase(purchase_id):
     purchase = purchase_service.get_purchase(g.business_id, purchase_id)
-    return ok(purchase_service.serialize_purchase(purchase, with_lines=True))
+    data = purchase_service.serialize_purchase(purchase, with_lines=True)
+    if purchase.status == "posted" and has_permission("supplier_ledger.view"):
+        from services import supplier_account_service as accounts
+        sq = accounts.bills_select(g.business_id, purchase.supplier_id).subquery()
+        bill = db.session.execute(db.select(sq).where(sq.c.entry_type == "purchase",
+                                                      sq.c.reference_id == purchase.id)).first()
+        if bill:
+            data["payment"] = {**accounts.serialize_bill(bill),
+                               "allocations": accounts.allocations_for_entry(bill.id, "bill")}
+    return ok(data)
 
 
 @api_v1.patch("/purchases/<int:purchase_id>")

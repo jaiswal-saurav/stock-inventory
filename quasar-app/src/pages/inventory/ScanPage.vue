@@ -61,6 +61,12 @@
           <div class="tw-mt-4 tw-h-2 tw-rounded-full tw-bg-slate-100 tw-overflow-hidden">
             <div class="tw-h-full tw-rounded-full tw-bg-brand-500" :style="{ width: `${(bundle.pieces_available / bundle.pieces_total) * 100}%` }" />
           </div>
+          <div v-if="bundle.product_stock && bundle.product_stock.low_stock"
+               class="tw-mt-4 tw-flex tw-items-center tw-gap-2 tw-rounded-xl tw-bg-amber-50 tw-ring-1 tw-ring-amber-600/20 tw-px-3 tw-py-2 tw-text-sm tw-text-amber-800">
+            <q-icon name="notifications_active" size="18px" />
+            <span>Low stock: only <b>{{ bundle.product_stock.available_pieces }}</b> pieces of this design left in the shop
+              (alert at {{ bundle.product_stock.reorder_level }}). Time to reorder.</span>
+          </div>
         </div>
         <div class="tw-flex md:tw-flex-col tw-gap-2 tw-flex-wrap">
           <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="open_in_new" label="Open bundle"

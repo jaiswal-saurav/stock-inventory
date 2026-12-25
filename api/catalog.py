@@ -64,8 +64,10 @@ def _stock_filter(stmt, raw):
         return stmt.where(Product.available_pieces > 0)
     if raw == "out_of_stock":
         return stmt.where(Product.available_pieces == 0)
+    if raw == "low":
+        return stmt.where(catalog_service.low_stock_clause(Product.available_pieces))
     from utils.http import ValidationError
-    raise ValidationError("'stock' must be in_stock or out_of_stock", {"stock": "invalid"})
+    raise ValidationError("'stock' must be in_stock, out_of_stock or low", {"stock": "invalid"})
 
 
 @api_v1.get("/products")
@@ -78,7 +80,7 @@ def list_products():
         sortable={"name": Product.name, "sku": Product.sku, "design_no": Product.design_no,
                   "selling_price_per_bundle": Product.selling_price_per_bundle, "gst_rate": Product.gst_rate,
                   "available_pieces": Product.available_pieces, "created_at": Product.created_at,
-                  "is_active": Product.is_active},
+                  "is_active": Product.is_active, "reorder_level": Product.reorder_level},
         default_sort="name",
         searchable=(Product.name, Product.sku, Product.design_no, Product.fabric, Product.color, Product.hsn_code),
         filters={
@@ -105,6 +107,7 @@ def _product_validator(body, creating):
             .decimal("selling_price_per_bundle", minimum=0, maximum=99999999)
             .string("description", max_length=2000)
             .boolean("is_active")
+            .integer("reorder_level", minimum=0, maximum=1000000)
             .validate())
 
 

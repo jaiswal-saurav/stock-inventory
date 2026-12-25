@@ -5,6 +5,7 @@ from flask import g
 from sqlalchemy import func
 
 from models import OPEN_BUNDLE_STATUSES, Bundle, Product, Purchase, SupplierLedgerEntry, User, db
+from services import catalog_service
 from utils.auth import has_permission, require_permission
 from utils.http import ok
 
@@ -25,6 +26,10 @@ def dashboard_summary():
             # Open bundles whose QR label was never printed
             "unlabelled": scalar(db.select(func.count(Bundle.id)).where(
                 Bundle.business_id == bid, Bundle.status.in_(OPEN_BUNDLE_STATUSES), Bundle.print_count == 0)),
+            # Active products at or below their reorder level
+            "low_stock": scalar(db.select(func.count(Product.id)).where(
+                Product.business_id == bid, Product.is_active.is_(True),
+                catalog_service.low_stock_clause(Product.available_pieces))),
         }
     if has_permission("inventory.view"):
         from services import inventory_service

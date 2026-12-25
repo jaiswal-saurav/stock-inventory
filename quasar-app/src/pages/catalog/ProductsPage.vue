@@ -35,6 +35,7 @@
             {{ props.row.available_pieces.toLocaleString('en-IN') }} pcs
           </div>
           <div class="tw-text-xs si-muted">{{ props.row.available_bundles }} bundles</div>
+          <StatusBadge v-if="props.row.low_stock" class="tw-mt-1" :label="`Low · alert at ${props.row.reorder_level}`" tone="warning" />
         </q-td>
       </template>
       <template #body-cell-is_active="props">
@@ -77,12 +78,13 @@ export default {
         { name: 'gst_rate', label: 'GST', field: 'gst_rate', align: 'right', sortable: true, format: v => `${Number(v)}%` },
         { name: 'selling_price_per_bundle', label: 'Selling / bundle', field: 'selling_price_per_bundle', align: 'right', sortable: true, format: formatINR },
         { name: 'available_pieces', label: 'In stock', field: 'available_pieces', align: 'right', sortable: true },
+        { name: 'reorder_level', label: 'Alert at', field: 'reorder_level', align: 'right', sortable: true, format: v => (v ? `${v} pcs` : '—'), exportValue: r => r.reorder_level || '' },
         { name: 'is_active', label: 'Status', field: 'is_active', align: 'left', sortable: true },
         { name: 'actions', label: '', field: 'id', align: 'right' }
       ],
       filters: [
         { name: 'category_id', label: 'Category', type: 'remote', endpoint: '/product-categories' },
-        { name: 'stock', label: 'Stock', options: [{ label: 'In stock', value: 'in_stock' }, { label: 'Out of stock', value: 'out_of_stock' }] },
+        { name: 'stock', label: 'Stock', options: [{ label: 'In stock', value: 'in_stock' }, { label: 'Low stock', value: 'low' }, { label: 'Out of stock', value: 'out_of_stock' }] },
         { name: 'is_active', label: 'Status', options: [{ label: 'Active', value: 'true' }, { label: 'Inactive', value: 'false' }] }
       ]
     }

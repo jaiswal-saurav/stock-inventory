@@ -2,7 +2,7 @@
 
 Query string understood by every list endpoint:
     page        1-based page number (default 1)
-    page_size   rows per page (default 20, max 100)
+    page_size   rows per page (default 20, max 100; max 1000 with export=true, used by the Excel export)
     sort        one of the endpoint's sortable keys
     order       asc | desc
     q           free-text search over the endpoint's searchable columns
@@ -57,7 +57,9 @@ def paginate(stmt, *, sortable, default_sort, searchable=(), filters=None, seria
     """
     cfg = current_app.config
     page = _int_arg("page", 1)
-    page_size = _int_arg("page_size", cfg["DEFAULT_PAGE_SIZE"], maximum=cfg["MAX_PAGE_SIZE"])
+    exporting = request.args.get("export") == "true"
+    maximum = cfg.get("MAX_EXPORT_PAGE_SIZE", 1000) if exporting else cfg["MAX_PAGE_SIZE"]
+    page_size = _int_arg("page_size", cfg["DEFAULT_PAGE_SIZE"], maximum=maximum)
 
     q = (request.args.get("q") or "").strip()
     if q and searchable:

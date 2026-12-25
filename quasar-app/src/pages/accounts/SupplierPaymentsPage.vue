@@ -12,7 +12,7 @@
                  empty-title="No payments yet" empty-text="Record a payment when you pay a supplier.">
       <template #body-cell-number="props">
         <q-td :props="props">
-          <div class="tw-font-mono tw-font-medium">{{ props.row.number }}</div>
+          <a href="#" class="tw-font-mono tw-font-medium tw-text-brand-600 tw-no-underline" @click.prevent="showPayment(props.row.id)">{{ props.row.number }}</a>
           <div class="tw-text-xs si-muted">{{ props.row.reference_no ? `Ref ${props.row.reference_no}` : '' }}</div>
         </q-td>
       </template>
@@ -48,6 +48,7 @@
     </ServerTable>
 
     <SupplierPaymentDialog v-model="payOpen" @saved="$refs.table.refresh()" />
+    <PaymentDetailDialog v-model="detailOpen" :payment-id="detailId" />
   </q-page>
 </template>
 
@@ -61,20 +62,23 @@ import PageHeader from '@/components/PageHeader.vue'
 import ServerTable from '@/components/ServerTable.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import SupplierPaymentDialog from './SupplierPaymentDialog.vue'
+import PaymentDetailDialog from './PaymentDetailDialog.vue'
 
 export default {
   name: 'SupplierPaymentsPage',
-  components: { PageHeader, ServerTable, StatusBadge, SupplierPaymentDialog },
+  components: { PageHeader, ServerTable, StatusBadge, SupplierPaymentDialog, PaymentDetailDialog },
   data () {
     return {
       payOpen: false,
+      detailOpen: false,
+      detailId: null,
       columns: [
         { name: 'number', label: 'Payment', field: 'number', align: 'left', sortable: true },
         { name: 'payment_date', label: 'Date', field: 'payment_date', align: 'left', sortable: true, format: v => formatDate(v) },
         { name: 'supplier', label: 'Supplier', field: r => r.supplier.name, align: 'left', sortable: true },
         { name: 'method', label: 'Method', field: r => r.payment_method.name, align: 'left' },
         { name: 'amount', label: 'Amount', field: 'amount', align: 'right', sortable: true },
-        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true },
+        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true, exportValue: r => (r.status === 'posted' ? 'Paid' : 'Reversed') },
         { name: 'actions', label: '', field: 'id', align: 'right' }
       ]
     }
@@ -97,6 +101,10 @@ export default {
     this.lookupsStore.fetchPaymentMethods().catch(notifyError)
   },
   methods: {
+    showPayment (id) {
+      this.detailId = id
+      this.detailOpen = true
+    },
     formatINR,
     reverse (row) {
       const key = crypto.randomUUID ? crypto.randomUUID() : String(Date.now())

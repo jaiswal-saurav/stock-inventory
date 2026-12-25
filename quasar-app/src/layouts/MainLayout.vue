@@ -190,6 +190,13 @@ export default {
     }
   },
 
+  watch: {
+    // On phones the menu covers the page: close it once a page is chosen.
+    '$route.fullPath' () {
+      if (this.$q.screen.lt.md) this.ui.drawerOpen = false
+    }
+  },
+
   mounted () {
     window.addEventListener('keydown', this.onHotkey)
   },

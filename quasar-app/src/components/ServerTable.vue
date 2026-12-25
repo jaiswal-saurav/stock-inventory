@@ -74,6 +74,10 @@
       <q-btn flat round dense icon="refresh" class="tw-text-slate-500" :loading="loading" @click="refresh">
         <q-tooltip>Refresh</q-tooltip>
       </q-btn>
+      <q-btn v-if="exportable" flat dense no-caps class="si-btn tw-text-slate-600" icon="download" label="Excel"
+             :loading="exporting" :disable="!pagination.rowsNumber" @click="exportXlsx">
+        <q-tooltip>Download these {{ totalLabel }} as an Excel file (current search and filters)</q-tooltip>
+      </q-btn>
       <slot name="toolbar-actions" />
     </div>
 
@@ -130,10 +134,16 @@
  *
  * Slots: toolbar-actions, and any QTable slot (body-cell-<name>, header, ...).
  * Optional row selection: selection="multiple" v-model:selected="rows".
+ * Excel export (button in the toolbar): every visible column except `actions`; a column may set
+ * exportValue(row) (e.g. a status label) or export: false. Uses the current search, filters and sort.
  * Exposes refresh() via a template ref.
  */
 import { api, notifyError } from '@/boot/axios'
 import RemoteSelect from '@/components/RemoteSelect.vue'
+import { downloadXlsx, excelValue } from '@/utils/xlsx'
+
+const EXPORT_PAGE = 1000
+const EXPORT_LIMIT = 50000
 
 const OWN_SLOTS = ['toolbar-actions']
 
@@ -161,7 +171,9 @@ export default {
     emptyText: { type: String, default: '' },
     // Row selection: 'none' | 'single' | 'multiple'; use v-model:selected (rows are kept across pages)
     selection: { type: String, default: 'none' },
-    selected: { type: Array, default: () => [] }
+    selected: { type: Array, default: () => [] },
+    exportable: { type: Boolean, default: true },
+    exportName: { type: String, default: '' }
   },
 
   emits: ['loaded', 'update:selected'],
@@ -181,7 +193,8 @@ export default {
         rowsNumber: 0
       },
       requestSeq: 0,
-      controller: null
+      controller: null,
+      exporting: false
     }
   },
 
@@ -318,6 +331,46 @@ export default {
       Object.keys(this.filterValues).forEach(k => { this.filterValues[k] = null })
       this.search = ''
       this.onFilter()
+    },
+
+    async exportXlsx () {
+      const total = this.pagination.rowsNumber
+      if (total > EXPORT_LIMIT) {
+        this.$q.notify({ type: 'warning', message: `Too many rows (${total.toLocaleString('en-IN')}). Narrow the filters to ${EXPORT_LIMIT.toLocaleString('en-IN')} or fewer.` })
+        return
+      }
+      const cols = this.columns.filter(c => c.name !== 'actions' && c.label && c.export !== false)
+      const params = { ...this.baseParams, ...this.buildParams(), export: 'true', page_size: EXPORT_PAGE }
+      this.exporting = true
+      try {
+        const rows = []
+        for (let page = 1; ; page++) {
+          const { data } = await api.get(this.endpoint, { params: { ...params, page } })
+          rows.push(...data.items)
+          if (!data.items.length || rows.length >= data.total) break
+        }
+        const values = rows.map(r => cols.map(c => {
+          if (c.exportValue) return excelValue(c.exportValue(r))
+          const raw = typeof c.field === 'function' ? c.field(r) : r[c.field]
+          if (raw === null || raw === undefined) return ''
+          if (Array.isArray(raw)) return raw.map(x => (x && typeof x === 'object' ? x.name || x.label || '' : x)).join(', ')
+          if (typeof raw === 'object') return ''
+          if (typeof raw === 'boolean') return c.name === 'is_active' ? (raw ? 'Active' : 'Inactive') : (raw ? 'Yes' : 'No')
+          // Plain codes in a status column (e.g. partially_sold) become "Partially sold".
+          if (c.name === 'status' && !c.format && /^[a-z_]+$/.test(raw)) return (raw.charAt(0).toUpperCase() + raw.slice(1)).replace(/_/g, ' ')
+          const v = excelValue(raw)
+          if (typeof v !== 'string') return v
+          return c.format ? c.format(raw, r) : raw
+        }))
+        const title = this.exportName || this.$route.meta.title || 'Export'
+        const stamp = new Date().toISOString().slice(0, 10)
+        downloadXlsx(`${title} ${stamp}.xlsx`, title, cols.map(c => c.label), values)
+        this.$q.notify({ type: 'positive', message: `${rows.length.toLocaleString('en-IN')} rows exported to Excel` })
+      } catch (err) {
+        notifyError(err)
+      } finally {
+        this.exporting = false
+      }
     },
 
     /** Reload the current page (e.g. after create/edit). */

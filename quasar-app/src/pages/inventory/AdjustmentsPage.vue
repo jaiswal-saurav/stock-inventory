@@ -96,10 +96,12 @@ export default {
       columns: [
         { name: 'number', label: 'Request', field: 'number', align: 'left', sortable: true },
         { name: 'bundle', label: 'Bundle', field: r => r.bundle.code, align: 'left' },
-        { name: 'action', label: 'Change', field: 'action', align: 'left' },
+        { name: 'action', label: 'Change', field: 'action', align: 'left', exportValue: r => r.action_label },
         { name: 'pieces', label: 'Pieces', field: 'pieces', align: 'right', sortable: true },
         { name: 'reason', label: 'Reason', field: 'reason', align: 'left' },
-        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true },
+        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true, exportValue: r => ADJUSTMENT_STATUS[r.status][0] },
+        { name: 'requested_by', label: 'Requested by', field: 'requested_by', align: 'left', classes: 'tw-hidden', headerClasses: 'tw-hidden' },
+        { name: 'decided_by', label: 'Decided by', field: 'decided_by', align: 'left', classes: 'tw-hidden', headerClasses: 'tw-hidden' },
         { name: 'actions', label: '', field: 'id', align: 'right' }
       ],
       filters: [

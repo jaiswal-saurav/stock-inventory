@@ -10,14 +10,17 @@
         <template #actions>
           <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Suppliers" :to="{ name: 'suppliers' }" />
           <q-btn v-if="canEdit" outline no-caps color="primary" class="si-btn" icon="edit" label="Edit" @click="editOpen = true" />
+          <q-btn v-if="canLedger" outline no-caps color="primary" class="si-btn" icon="description" label="Statement"
+                 :to="{ name: 'print-supplier-statement', params: { id } }" />
           <q-btn v-if="canPay" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="payments"
                  label="Record payment" @click="payOpen = true" />
         </template>
       </PageHeader>
 
       <div v-if="canLedger" class="tw-grid tw-gap-5 sm:tw-grid-cols-2 xl:tw-grid-cols-4 tw-mb-6">
-        <StatCard label="We owe" :value="formatINR(summary.balance)" :loading="summaryLoading" icon="account_balance"
-                  color="#f79009" shade="#b54708" hint="Current balance payable" />
+        <StatCard :label="Number(summary.balance) < 0 ? 'Advance paid' : 'We owe'" :value="formatINR(Math.abs(Number(summary.balance || 0)))"
+                  :loading="summaryLoading" icon="account_balance"
+                  color="#f79009" shade="#b54708" :hint="oweHint" />
         <StatCard label="Purchased" :value="formatINR(summary.purchased)" :loading="summaryLoading" icon="local_shipping"
                   :hint="Number(summary.returned) ? `Posted purchases · ${formatINR(summary.returned)} returned` : 'Posted purchases'" />
         <StatCard label="Paid" :value="formatINR(summary.paid)" :loading="summaryLoading" icon="payments"
@@ -29,6 +32,7 @@
       <div class="si-card tw-overflow-hidden">
         <q-tabs v-model="tab" dense no-caps align="left" active-color="primary" indicator-color="primary"
                 class="tw-px-2 tw-border-b tw-border-slate-200/70 tw-text-slate-600">
+          <q-tab v-if="canLedger" name="bills" icon="request_quote" :label="summary.open_bills ? `Bills (${summary.open_bills} open)` : 'Bills'" />
           <q-tab v-if="canLedger" name="ledger" icon="receipt_long" label="Ledger" />
           <q-tab v-if="canPurchases" name="purchases" icon="local_shipping" label="Purchases" />
           <q-tab v-if="canLedger" name="payments" icon="payments" label="Payments" />
@@ -36,8 +40,12 @@
         </q-tabs>
 
         <q-tab-panels v-model="tab" animated keep-alive class="tw-bg-transparent">
+          <q-tab-panel v-if="canLedger" name="bills" class="tw-p-0">
+            <SupplierBillsTable ref="bills" :supplier-id="id" :export-name="`${supplier.name} bills`" />
+          </q-tab-panel>
+
           <q-tab-panel v-if="canLedger" name="ledger" class="tw-p-0">
-            <ServerTable ref="ledger" :endpoint="`/suppliers/${id}/ledger`" :columns="ledgerColumns" :filters="ledgerFilters"
+            <ServerTable ref="ledger" :endpoint="`/suppliers/${id}/ledger`" :export-name="`${supplier.name} ledger`" :columns="ledgerColumns" :filters="ledgerFilters"
                          default-sort="entry_date" default-descending :sync-url="false" class="tw-shadow-none tw-border-0 tw-rounded-none"
                          search-placeholder="Search reference or narration" empty-icon="receipt_long" empty-title="No entries yet"
                          empty-text="Posted purchases and payments appear here.">
@@ -75,10 +83,16 @@
 
           <q-tab-panel v-if="canLedger" name="payments" class="tw-p-0">
             <ServerTable ref="payments" endpoint="/supplier-payments" :base-params="{ supplier_id: id }" :columns="paymentColumns"
+                         :export-name="`${supplier.name} payments`"
                          default-sort="payment_date" default-descending :sync-url="false"
                          class="tw-shadow-none tw-border-0 tw-rounded-none" empty-icon="payments" empty-title="No payments yet">
+              <template #body-cell-number="props">
+                <q-td :props="props">
+                  <a href="#" class="tw-font-mono tw-text-brand-600 tw-no-underline" @click.prevent="showPayment(props.row.id)">{{ props.row.number }}</a>
+                </q-td>
+              </template>
               <template #body-cell-status="props">
-                <q-td :props="props"><StatusBadge :label="props.row.status" :tone="props.row.status === 'posted' ? 'success' : 'danger'" /></q-td>
+                <q-td :props="props"><StatusBadge :label="props.row.status === 'posted' ? 'Paid' : 'Reversed'" :tone="props.row.status === 'posted' ? 'success' : 'danger'" /></q-td>
               </template>
             </ServerTable>
           </q-tab-panel>
@@ -96,6 +110,7 @@
 
       <PartyFormDialog v-model="editOpen" kind="supplier" :party="supplier" @saved="load" />
       <SupplierPaymentDialog v-model="payOpen" :supplier="supplier" @saved="afterPayment" />
+      <PaymentDetailDialog v-model="detailOpen" :payment-id="detailId" />
     </template>
   </q-page>
 </template>
@@ -111,6 +126,8 @@ import StatCard from '@/components/StatCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import PartyFormDialog from './PartyFormDialog.vue'
 import SupplierPaymentDialog from '@/pages/accounts/SupplierPaymentDialog.vue'
+import PaymentDetailDialog from '@/pages/accounts/PaymentDetailDialog.vue'
+import SupplierBillsTable from '@/pages/accounts/SupplierBillsTable.vue'
 
 const ENTRY = {
   opening: ['Opening', 'info'], purchase: ['Purchase', 'warning'],
@@ -121,18 +138,21 @@ const money = v => (Number(v) ? formatINR(v) : '')
 
 export default {
   name: 'SupplierDetailPage',
-  components: { PageHeader, ServerTable, StatCard, StatusBadge, PartyFormDialog, SupplierPaymentDialog },
+  components: { PageHeader, ServerTable, StatCard, StatusBadge, PartyFormDialog, SupplierPaymentDialog, PaymentDetailDialog, SupplierBillsTable },
   data () {
     return {
       supplier: null,
       summary: {},
       summaryLoading: false,
-      tab: 'ledger',
+      tab: 'bills',
+      detailOpen: false,
+      detailId: null,
       editOpen: false,
       payOpen: false,
       ledgerColumns: [
         { name: 'entry_date', label: 'Date', field: 'entry_date', align: 'left', sortable: true, format: v => formatDate(v) },
-        { name: 'entry_type', label: 'Type', field: 'entry_type', align: 'left' },
+        { name: 'entry_type', label: 'Type', field: 'entry_type', align: 'left', exportValue: r => (ENTRY[r.entry_type] || [r.entry_type])[0] },
+        { name: 'narration', label: 'Narration', field: 'narration', align: 'left', classes: 'tw-hidden', headerClasses: 'tw-hidden' },
         { name: 'reference_no', label: 'Reference', field: 'reference_no', align: 'left' },
         { name: 'credit', label: 'Bill / opening (+)', field: 'credit', align: 'right', format: money },
         { name: 'debit', label: 'Paid (−)', field: 'debit', align: 'right', format: money },
@@ -156,7 +176,7 @@ export default {
         { name: 'method', label: 'Method', field: r => r.payment_method.name, align: 'left' },
         { name: 'reference_no', label: 'Reference', field: 'reference_no', align: 'left', format: v => v || '—' },
         { name: 'amount', label: 'Amount', field: 'amount', align: 'right', sortable: true, format: formatINR },
-        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true }
+        { name: 'status', label: 'Status', field: 'status', align: 'left', sortable: true, exportValue: r => (r.status === 'posted' ? 'Paid' : 'Reversed') }
       ]
     }
   },
@@ -167,6 +187,13 @@ export default {
     canPurchases () { return this.authStore.can('purchases.view') },
     canEdit () { return this.authStore.can('suppliers.manage') },
     canPay () { return this.authStore.can('supplier_payments.create') },
+    oweHint () {
+      const s = this.summary
+      if (Number(s.balance) < 0) return 'Paid ahead: used by the next bill'
+      if (Number(s.advance)) return `Advance paid ${formatINR(s.advance)} (used by the next bill)`
+      if (s.open_bills) return `${s.open_bills} open bill${s.open_bills === 1 ? '' : 's'} · oldest ${formatDate(s.oldest_open_bill_date)}`
+      return 'Current balance payable'
+    },
     headerLine () {
       const s = this.supplier
       return [s.code, s.gstin ? `GSTIN ${s.gstin}` : null, s.state, s.phone].filter(Boolean).join(' · ')
@@ -212,8 +239,13 @@ export default {
         this.summary = data.data
       } catch (err) { notifyError(err) } finally { this.summaryLoading = false }
     },
+    showPayment (id) {
+      this.detailId = id
+      this.detailOpen = true
+    },
     afterPayment () {
       this.load()
+      this.$refs.bills?.refresh()
       this.$refs.ledger?.refresh()
       this.$refs.payments?.refresh()
     }
