@@ -6,11 +6,11 @@
         <q-input v-model="day" class="si-field tw-w-[160px]" outlined dense type="date" :max="todayStr" @update:model-value="load" />
         <q-btn flat round dense icon="chevron_right" class="tw-text-slate-600" :disable="day >= todayStr" @click="shift(1)"><q-tooltip>Next day</q-tooltip></q-btn>
         <q-btn v-if="day !== todayStr" flat no-caps class="si-btn" label="Today" @click="goTo(todayStr)" />
-        <template v-if="book && !book.is_closed && !book.before_start && canManage">
+        <template v-if="book && !locked && !book.before_start && canManage">
           <q-btn outline no-caps color="primary" class="si-btn" icon="account_balance" label="Bank deposit / withdrawal" @click="openTransfer" />
           <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="lock" label="Close day" @click="openClose" />
         </template>
-        <q-btn v-if="book && book.is_closed && canReopen" outline no-caps color="negative" class="si-btn" icon="lock_open" label="Reopen day" @click="reopen" />
+        <q-btn v-if="book && book.is_closed && canReopen && book.closed_until === day" outline no-caps color="negative" class="si-btn" icon="lock_open" label="Reopen day" @click="reopen" />
       </template>
     </PageHeader>
 
@@ -22,6 +22,13 @@
 
     <div v-if="!book" class="tw-grid tw-gap-5"><q-skeleton height="110px" class="tw-rounded-card" /><q-skeleton height="300px" class="tw-rounded-card" /></div>
     <template v-else>
+      <div v-if="locked && !book.is_closed" class="si-card tw-p-6 tw-mb-5 si-muted">
+        The cash book is closed up to {{ formatDate(book.closed_until) }}, so this day is locked: it can't take cash entries or be closed.
+        To change it, the owner reopens the closed days after it, starting with {{ formatDate(book.closed_until) }}.
+      </div>
+      <div v-else-if="book.is_closed && book.closed_until !== day && canReopen" class="tw-mb-5 tw-text-sm si-muted">
+        Later days are closed too. To reopen this day, reopen {{ formatDate(book.closed_until) }} first and work backwards.
+      </div>
       <div v-if="book.before_start" class="si-card tw-p-6 tw-mb-5 si-muted">
         The cash book starts on {{ formatDate(book.cash_start_date) }}. Change the start date and opening cash in Business settings.
       </div>
@@ -213,6 +220,8 @@ export default {
     ...mapStores(useAuthStore),
     canManage () { return this.authStore.can('cashbook.manage') },
     canReopen () { return this.authStore.can('cashbook.reopen') },
+    // The cash book is closed up to `closed_until`: no cash entries or closes on or before it.
+    locked () { return !!(this.book && this.book.closed_until && this.day <= this.book.closed_until) },
     rows () {
       let bal = Number(this.book.opening_cash)
       return this.book.entries.map(e => {

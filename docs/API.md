@@ -265,7 +265,7 @@ After dispatch, corrections go through returns / credit notes (Phase 6).
 | GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `lines` (with `list_rate_per_piece`, `is_full_bundle`, `returned_pieces`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`, `settlements` (receipts / credit notes / advances that paid it), `returns`, `returnable`, `credit_override_reason` / `credit_override_by`. |
 | PATCH | `/invoices/{id}` | `invoices.create` | Drafts only (409 `not_draft`). Same body as POST; `lines` replaces all lines. |
 | DELETE | `/invoices/{id}` | `invoices.create` | Drafts only. |
-| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. Optional body `{credit_override_reason?, payment?: {amount, payment_method_id, reference_no?}}`: `payment` (needs `payments.create`; not more than the bill, 400 `payment.amount`) records a receipt for this bill at once. Credit limit: if the customer has a limit and the bill (less `payment`, less the original bill when amending) takes the balance over it, 403 `credit_limit_exceeded` with `details {credit_limit, balance, this_bill, after, over_by}`, unless the user has `credit.override` and gives `credit_override_reason` (400 without it). The bill becomes owed in the customer ledger. |
+| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. Optional body `{credit_override_reason?, payment?: {amount, payment_method_id, reference_no?}}`: `payment` (needs `payments.create`; not more than the bill, 400 `payment.amount`) records a receipt for this bill at once. Credit limit: if the customer has a limit and the bill (less `payment`, less the original bill when amending) takes the balance over it, 403 `credit_limit_exceeded` with `details {credit_limit, balance, this_bill, after, over_by}`, unless the user has `credit.override` and gives `credit_override_reason` (without it: 400 `credit_limit_exceeded`, the same `details` plus `credit_override_reason`). The bill becomes owed in the customer ledger. |
 | POST | `/invoices/{id}/dispatch` | `invoices.dispatch` | **Idempotent.** `{delivery_method: pickup\|transport\|own_vehicle\|courier, transporter?, tracking_no?, vehicle_no?, delivery_address?, dispatch_date?, expected_delivery_date?, note?}`. Pieces become sold. `pickup` → delivered and completed at once; otherwise dispatched and processing. 409 if already dispatched, cancelled or a draft. |
 | POST | `/invoices/{id}/cancel` | `invoices.cancel` | **Idempotent.** `{reason}`. Before dispatch only (409 `already_dispatched`); releases the pieces; the number stays on record. Drafts are deleted instead (409 `is_draft`). |
 | POST | `/invoices/{id}/amend` | `invoices.cancel` + `invoices.create` | **Idempotent.** Confirmed, undispatched bills only. Returns the new draft (201). One open amendment per bill (409 `amendment_open`, `details.invoice_id`). |
@@ -324,8 +324,11 @@ amount, then to other bills, then kept as credit. Draft and approved returns tog
 
 The cash book is computed, never stored: receipts, refunds, supplier payments, expenses / other income (and their
 reversals) paid by a **cash**-kind method, plus bank deposits / withdrawals. Opening cash for a day = `opening_cash` +
-movements from `cash_start_date` to the day before + count differences of closed days. A closed day rejects new or
-reversed cash entries dated that day (409 `day_closed`) until the Owner reopens it.
+movements from `cash_start_date` to the day before + count differences of closed days. The cash book is **closed up to
+the latest closed day**: a new or reversed cash entry dated on or before it is rejected (409 `day_closed`,
+`details {date, closed_until}`), including a skipped, unclosed day before it, because such an entry would change the
+opening of the later closed days. Non-cash methods are not affected. The Owner reopens days from the latest closed day
+backwards.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
@@ -336,10 +339,10 @@ reversed cash entries dated that day (409 `day_closed`) until the Owner reopens 
 | POST | `/expenses` | `expenses.manage` | **Idempotent.** `{kind, category_id, payment_method_id, amount, entry_date?, party_name?, reference_no?, notes?}`. Numbers `EXP-` / `INC-`. |
 | POST | `/expenses/{id}/reverse` | `expenses.manage` | **Idempotent.** `{reason}`. |
 | POST / GET | `/expenses/{id}/attachment` | `expenses.manage` / `expenses.view` | Multipart `file`: JPG, PNG, WEBP or PDF up to 5 MB (content checked). GET streams it (`?download=1` to save). |
-| GET | `/cash-book` | `cashbook.view` | `?date` (default today) → `{opening_cash, cash_in, cash_out, expected_cash, closing_cash, is_closed, close, history, entries, collections, collections_cash, collections_other, unclosed_day}`. |
+| GET | `/cash-book` | `cashbook.view` | `?date` (default today) → `{opening_cash, cash_in, cash_out, expected_cash, closing_cash, is_closed, close, history, entries, collections, collections_cash, collections_other, closed_until, unclosed_day}`. `closed_until` = latest closed day; `unclosed_day` = latest day after it, before today, with cash entries. |
 | GET | `/cash-book/closes` | `cashbook.view` | Day-close history. |
-| POST | `/cash-book/close` | `cashbook.manage` | **Idempotent.** `{date, counted_cash, note?}`; a note is required when counted ≠ expected (400 `note_required`). |
-| POST | `/cash-book/reopen` | `cashbook.reopen` (Owner) | **Idempotent.** `{date, reason}`. |
+| POST | `/cash-book/close` | `cashbook.manage` | **Idempotent.** `{date, counted_cash, note?}`; a note is required when counted ≠ expected (400 `note_required`). 409 `already_closed`; 409 `closed_later` for a day before the latest closed day. |
+| POST | `/cash-book/reopen` | `cashbook.reopen` (Owner) | **Idempotent.** `{date, reason}`. Only the latest closed day (409 `reopen_later_first`); 409 `not_closed`. |
 | GET / POST | `/cash-transfers` | `cashbook.view` / `cashbook.manage` | `{kind: deposit\|withdrawal, amount, transfer_date?, reference_no?, notes?}`; a deposit can't exceed cash in hand (422 `not_enough_cash`). Number `CT-`. |
 | POST | `/cash-transfers/{id}/reverse` | `cashbook.manage` | **Idempotent.** `{reason}`. |
 

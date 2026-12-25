@@ -12,7 +12,7 @@
       </h1>
       <p v-if="subtitle" class="tw-m-0 tw-mt-1 tw-text-sm si-muted">{{ subtitle }}</p>
     </div>
-    <div class="tw-flex tw-items-center tw-gap-2">
+    <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-2">
       <slot name="actions" />
     </div>
   </div>

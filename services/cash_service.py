@@ -11,8 +11,10 @@ A cash movement is anything posted with a payment method of kind 'cash' (receipt
 supplier payments, expenses, other income, and their reversals on the reversal date) plus
 bank deposits (out) and withdrawals (in).
 
-Day lock: once a day is closed, any entry that would change that day's cash is refused until
-the owner reopens the day. Writers take a shared lock on the business settings row and the
+Day lock: the cash book is closed up to the latest closed day. Any cash entry dated on or before
+it is refused, so no closed day's figures can change (a cash entry on an earlier, skipped day would
+change the opening of every later day). Days before the latest closed day can't be closed either,
+and only the latest closed day can be reopened: the owner reopens backwards, one day at a time. Writers take a shared lock on the business settings row and the
 close takes an exclusive one, so a receipt and a close can't pass each other.
 """
 from datetime import date as date_type, timedelta
@@ -59,14 +61,27 @@ def closed_day(business_id, day):
         DayClose.close_date == day, DayClose.status == "closed")).scalar_one_or_none()
 
 
+def latest_closed_day(business_id):
+    """The cash book is closed up to this date (None when no day is closed)."""
+    return db.session.execute(db.select(func.max(DayClose.close_date)).where(
+        DayClose.business_id == business_id, DayClose.status == "closed")).scalar_one()
+
+
 def ensure_day_open(business_id, day, method=None):
-    """Refuse a cash entry dated `day` if that day is closed. Non-cash methods are not affected."""
+    """Refuse a cash entry dated on or before the latest closed day. Non-cash methods are not affected."""
     if method is not None and method.kind != "cash":
         return
     _settings(business_id, lock="share")
-    if closed_day(business_id, day) is not None:
+    until = latest_closed_day(business_id)
+    if until is None or day > until:
+        return
+    details = {"date": day.isoformat(), "closed_until": until.isoformat()}
+    if day == until or closed_day(business_id, day) is not None:
         raise Conflict(f"The cash book for {fmt_date(day)} is closed. Ask the owner to reopen it.",
-                       details={"date": day.isoformat()}, code="day_closed")
+                       details=details, code="day_closed")
+    raise Conflict(f"The cash book is closed up to {fmt_date(until)}, so a cash entry can't be dated "
+                   f"{fmt_date(day)}. Date it after {fmt_date(until)}, or ask the owner to reopen the closed days "
+                   f"after it, starting with {fmt_date(until)}.", details=details, code="day_closed")
 
 
 # --- movements --------------------------------------------------------------------------
@@ -214,6 +229,7 @@ def cash_book(business_id, day):
         "expected_cash": opening + cash_in - cash_out,
         "closing_cash": (close.counted_cash if close else opening + cash_in - cash_out),
         "is_closed": close is not None, "close": serialize_close(close) if close else None,
+        "closed_until": _iso(latest_closed_day(business_id)),
         "history": [serialize_close(c) for c in history],
         "entries": [{"source": r.source, "reference_type": r.reference_type, "reference_id": r.reference_id,
                      "reference_no": r.reference_no, "party": r.party or None, "description": r.description or None,
@@ -233,6 +249,11 @@ def close_day(business_id, actor, day, counted_cash, note=None):
         raise BusinessRuleError("This day is before the cash book start date.")
     if closed_day(business_id, day) is not None:
         raise Conflict(f"{fmt_date(day)} is already closed.", code="already_closed")
+    until = latest_closed_day(business_id)
+    if until is not None and day < until:
+        # Its difference would change the opening of the later, closed days.
+        raise Conflict(f"The cash book is closed up to {fmt_date(until)}. An earlier day can't be closed after it.",
+                       details={"closed_until": until.isoformat()}, code="closed_later")
     opening = opening_cash(business_id, day, settings)
     cash_in, cash_out = day_totals(business_id, day)
     expected = opening + cash_in - cash_out
@@ -255,6 +276,10 @@ def reopen_day(business_id, actor, day, reason):
     close = closed_day(business_id, day)
     if close is None:
         raise Conflict(f"{fmt_date(day)} is not closed.", code="not_closed")
+    until = latest_closed_day(business_id)
+    if until > day:
+        raise Conflict(f"Reopen {fmt_date(until)} first: days are reopened from the latest closed day backwards.",
+                       details={"closed_until": until.isoformat()}, code="reopen_later_first")
     close.status = "reopened"
     close.reopened_at, close.reopened_by_id, close.reopen_reason = utcnow(), actor.id, reason
     db.session.flush()
@@ -269,13 +294,16 @@ def recent_closes(business_id, limit=10):
 
 
 def last_unclosed_day(business_id):
-    """The latest day before today with cash entries and no close (shown as a reminder)."""
+    """The latest day before today with cash entries and no close (shown as a reminder).
+    Only days after the latest closed day count: earlier ones can no longer be closed."""
     today = business_today(business_id)
+    since = today - timedelta(days=31)
+    until = latest_closed_day(business_id)
+    if until is not None and until >= since:
+        since = until + timedelta(days=1)
     sq = movements_select(business_id)
-    closed = db.select(DayClose.close_date).where(DayClose.business_id == business_id, DayClose.status == "closed")
     value = db.session.execute(db.select(func.max(sq.c.entry_date)).where(
-        sq.c.entry_date < today, sq.c.entry_date >= today - timedelta(days=31),
-        sq.c.entry_date.not_in(closed))).scalar_one()
+        sq.c.entry_date < today, sq.c.entry_date >= since)).scalar_one()
     return value
 
 

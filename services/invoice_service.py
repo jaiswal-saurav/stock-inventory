@@ -585,8 +585,10 @@ def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit
                             f"by ₹{Decimal(over['over_by']):,.2f}. Take a payment, or ask the owner or manager.",
                             details=over, code="credit_limit_exceeded")
         if not credit_reason:
+            # Same code as the staff block, with the figures, so the screen can show them and ask for the reason.
             raise ValidationError("Give a reason for going over the credit limit.",
-                                  {"credit_override_reason": "Required when over the credit limit"})
+                                  {**over, "credit_override_reason": "Required when over the credit limit"},
+                                  code="credit_limit_exceeded")
         invoice.credit_override_reason, invoice.credit_override_by_id = credit_reason, actor.id
     else:
         invoice.credit_override_reason = invoice.credit_override_by_id = None

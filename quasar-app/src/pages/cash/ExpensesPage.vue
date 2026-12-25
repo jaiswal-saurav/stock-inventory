@@ -50,8 +50,10 @@
           <q-btn v-if="canManage && props.row.status === 'posted'" flat dense round icon="attach_file" class="tw-text-slate-500" @click="pickFile(props.row)">
             <q-tooltip>{{ props.row.attachment ? 'Replace photo' : 'Attach photo' }}</q-tooltip>
           </q-btn>
-          <q-btn v-if="canManage && props.row.status === 'posted'" flat dense no-caps color="negative" icon="undo" label="Reverse"
-                 class="si-btn" @click="reverse(props.row)" />
+          <q-btn v-if="canManage && props.row.status === 'posted'" flat dense round color="negative" icon="undo"
+                 :aria-label="`Reverse ${props.row.number}`" @click="reverse(props.row)">
+            <q-tooltip>Reverse</q-tooltip>
+          </q-btn>
         </q-td>
       </template>
     </ServerTable>

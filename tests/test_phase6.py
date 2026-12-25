@@ -144,7 +144,11 @@ def test_credit_limit_blocks_staff_and_manager_may_override(app, billing, owner_
     assert paid.status_code == 200, paid.get_json()
 
     third = _bill(staff, billing["local"], [{"bundle_id": billing["bundles"][2], "pieces": 10}])
-    assert manager.post(f"/api/v1/invoices/{third['id']}/confirm").status_code == 400  # reason needed
+    res = manager.post(f"/api/v1/invoices/{third['id']}/confirm")  # reason needed
+    assert res.status_code == 400
+    err = res.get_json()["error"]
+    # The figures come back too, so the screen can show the block and ask the manager for a reason.
+    assert err["code"] == "credit_limit_exceeded" and err["details"]["over_by"] and err["details"]["credit_override_reason"]
     res = manager.post(f"/api/v1/invoices/{third['id']}/confirm",
                        json={"credit_override_reason": "Pays every Saturday"})
     assert res.status_code == 200, res.get_json()
@@ -420,6 +424,57 @@ def test_expenses_cash_book_and_day_close(app, billing, owner_client):
     assert res.status_code == 200 and res.get_json()["data"]["is_closed"] is False
     _pay(manager, billing["local"], "10", cash, payment_date=yesterday)
     assert owner_client.get("/api/v1/dashboard/summary").get_json()["data"]["cash"]["in_hand"] == "2435.00"
+
+
+def test_cash_book_is_closed_up_to_the_latest_closed_day(app, billing, owner_client):
+    """A skipped (unclosed) day before a closed day is locked too: a backdated cash entry would change
+    the opening of every later, closed day. Reopening goes backwards from the latest closed day."""
+    methods = _methods(owner_client)
+    cash, upi = methods["cash"], methods["upi"]
+    from datetime import date
+    today = date.fromisoformat(_today(owner_client))
+    d3, d2, d1 = [(today - timedelta(days=n)).isoformat() for n in (3, 2, 1)]
+    assert _settings(owner_client, opening_cash="1000", cash_start_date=d3).status_code == 200
+    rent = _categories(owner_client, "expense")["Rent"]
+
+    def expense(day, method, amount="100"):
+        return owner_client.post("/api/v1/expenses", json={"kind": "expense", "category_id": rent, "amount": amount,
+                                                           "payment_method_id": method, "entry_date": day})
+
+    def close(day, counted):
+        return owner_client.post("/api/v1/cash-book/close", json={"date": day, "counted_cash": counted, "note": "ok"})
+
+    assert expense(d2, cash).status_code == 201
+    assert close(d3, "1000").status_code == 200
+    assert close(d1, "900").status_code == 200          # d2 skipped
+    book = owner_client.get(f"/api/v1/cash-book?date={d1}").get_json()["data"]
+    assert book["closed_until"] == d1 and book["opening_cash"] == "900.00"
+    assert book["unclosed_day"] is None                  # d2 can't be closed any more, so no reminder
+
+    late = expense(d2, cash)
+    assert late.status_code == 409
+    assert late.get_json()["error"]["code"] == "day_closed"
+    assert late.get_json()["error"]["details"]["closed_until"] == d1
+    assert expense(d2, upi).status_code == 201           # online money doesn't touch the drawer
+    assert _transfer_status(owner_client, d2) == 409
+    res = close(d2, "900")
+    assert res.status_code == 409 and res.get_json()["error"]["code"] == "closed_later"
+    # The closed day's figures did not move.
+    assert owner_client.get(f"/api/v1/cash-book?date={d1}").get_json()["data"]["opening_cash"] == "900.00"
+
+    res = owner_client.post("/api/v1/cash-book/reopen", json={"date": d3, "reason": "Missed entry"})
+    assert res.status_code == 409 and res.get_json()["error"]["code"] == "reopen_later_first"
+    assert owner_client.post("/api/v1/cash-book/reopen", json={"date": d1, "reason": "Missed entry"}).status_code == 200
+    book = owner_client.get(f"/api/v1/cash-book?date={d1}").get_json()["data"]
+    assert book["closed_until"] == d3 and book["unclosed_day"] == d2   # the latest day with cash entries
+    assert expense(d2, cash, "50").status_code == 201     # d2 is after the latest closed day again
+    assert close(d2, "850").status_code == 200
+    assert owner_client.get(f"/api/v1/cash-book?date={d1}").get_json()["data"]["opening_cash"] == "850.00"
+
+
+def _transfer_status(client, day):
+    return client.post("/api/v1/cash-transfers", json={"kind": "withdrawal", "amount": "10",
+                                                       "transfer_date": day}).status_code
 
 
 def test_expense_reversal_and_bill_photo(billing, owner_client):

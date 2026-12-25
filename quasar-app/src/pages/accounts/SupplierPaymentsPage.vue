@@ -41,8 +41,10 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
-          <q-btn v-if="canReverse && props.row.status === 'posted'" flat dense no-caps color="negative" icon="undo"
-                 label="Reverse" class="si-btn" @click="reverse(props.row)" />
+          <q-btn v-if="canReverse && props.row.status === 'posted'" flat dense round color="negative" icon="undo"
+                 :aria-label="`Reverse ${props.row.number}`" @click="reverse(props.row)">
+            <q-tooltip>Reverse</q-tooltip>
+          </q-btn>
         </q-td>
       </template>
     </ServerTable>
