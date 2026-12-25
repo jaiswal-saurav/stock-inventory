@@ -40,6 +40,9 @@ export const NAV_GROUPS = [
   {
     label: 'Sales',
     items: [
+      { label: 'New bill', icon: 'point_of_sale', to: { name: 'bill-new' }, permission: 'invoices.create' },
+      { label: 'Bills', icon: 'receipt_long', to: { name: 'invoices' }, permission: 'invoices.view' },
+      { label: 'Orders & delivery', icon: 'route', to: { name: 'orders' }, permission: 'orders.view' },
       { label: 'Customers', icon: 'storefront', to: { name: 'customers' }, permission: 'customers.view' }
     ]
   },
@@ -56,7 +59,6 @@ export const NAV_GROUPS = [
 
 /** Modules coming in later phases (shown on the dashboard roadmap). */
 export const UPCOMING_MODULES = [
-  { phase: 5, label: 'Billing (POS) & orders', icon: 'point_of_sale' },
   { phase: 6, label: 'Payments, ledger & returns', icon: 'account_balance_wallet' },
   { phase: 7, label: 'Reports & backups', icon: 'insights' }
 ]

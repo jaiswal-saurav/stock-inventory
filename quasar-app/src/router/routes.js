@@ -133,6 +133,42 @@ const routes = [
         component: () => import('@/pages/partners/CustomersPage.vue'),
         meta: { title: 'Customers', section: 'Sales', permission: 'customers.view' }
       },
+      {
+        path: 'customers/:id(\\d+)',
+        name: 'customer-detail',
+        component: () => import('@/pages/partners/CustomerDetailPage.vue'),
+        meta: { title: 'Customer', section: 'Sales', permission: 'customers.view' }
+      },
+      {
+        path: 'bills/new',
+        name: 'bill-new',
+        component: () => import('@/pages/sales/BillEditorPage.vue'),
+        meta: { title: 'New bill', section: 'Sales', permission: 'invoices.create' }
+      },
+      {
+        path: 'bills/:id(\\d+)/edit',
+        name: 'bill-edit',
+        component: () => import('@/pages/sales/BillEditorPage.vue'),
+        meta: { title: 'Draft bill', section: 'Sales', permission: 'invoices.create' }
+      },
+      {
+        path: 'bills',
+        name: 'invoices',
+        component: () => import('@/pages/sales/InvoicesPage.vue'),
+        meta: { title: 'Bills', section: 'Sales', permission: 'invoices.view' }
+      },
+      {
+        path: 'bills/:id(\\d+)',
+        name: 'invoice-detail',
+        component: () => import('@/pages/sales/InvoiceDetailPage.vue'),
+        meta: { title: 'Bill', section: 'Sales', permission: ['invoices.view', 'orders.view'] }
+      },
+      {
+        path: 'orders',
+        name: 'orders',
+        component: () => import('@/pages/sales/OrdersPage.vue'),
+        meta: { title: 'Orders & delivery', section: 'Sales', permission: 'orders.view' }
+      },
       // --- Administration -----------------------------------------------------------
       {
         path: 'settings/payment-methods',
@@ -178,6 +214,12 @@ const routes = [
     name: 'print-supplier-statement',
     component: () => import('@/pages/accounts/SupplierStatementPage.vue'),
     meta: { title: 'Supplier statement', permission: 'supplier_ledger.view' }
+  },
+  {
+    path: '/print/bill/:id(\\d+)',
+    name: 'print-invoice',
+    component: () => import('@/pages/sales/InvoicePrintPage.vue'),
+    meta: { title: 'Print bill', permission: ['invoices.view', 'orders.view'] }
   },
   {
     path: '/login',

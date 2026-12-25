@@ -59,7 +59,7 @@ def _credits_select(business_id, supplier_id):
 def lock_supplier(business_id, supplier_id):
     """Serialise allocation work per supplier."""
     db.session.execute(db.select(Supplier.id).where(Supplier.business_id == business_id, Supplier.id == supplier_id)
-                       .with_for_update())
+                       .execution_options(populate_existing=True).with_for_update())
 
 
 def _open_bills(business_id, supplier_id):
@@ -242,7 +242,7 @@ def payment_detail(payment):
 def get_payment(business_id, payment_id, for_update=False):
     stmt = SupplierPayment.for_business(business_id).where(SupplierPayment.id == payment_id)
     if for_update:
-        stmt = stmt.with_for_update(of=SupplierPayment)
+        stmt = stmt.execution_options(populate_existing=True).with_for_update(of=SupplierPayment)
     payment = db.session.execute(stmt).unique().scalar_one_or_none()
     if payment is None:
         raise NotFound("Payment not found.")

@@ -38,6 +38,8 @@ class BusinessSettings(BaseModel):
     __tablename__ = "business_settings"
     __table_args__ = (
         db.CheckConstraint("label_layout IN ('thermal_50x25', 'thermal_75x50', 'a4_24')", name="label_layout_valid"),
+        db.CheckConstraint("max_staff_discount_percent >= 0 AND max_staff_discount_percent <= 100",
+                           name="max_staff_discount_range"),
     )
 
     business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, unique=True)
@@ -49,6 +51,8 @@ class BusinessSettings(BaseModel):
     return_prefix = db.Column(db.String(20), nullable=False, default="GR-")
     default_invoice_due_days = db.Column(db.Integer, nullable=False, default=0)
     label_layout = db.Column(db.String(20), nullable=False, default="thermal_50x25", server_default="thermal_50x25")
+    # Billing staff may discount up to this % of a bill; more needs prices.override.
+    max_staff_discount_percent = db.Column(db.Numeric(5, 2), nullable=False, default=5, server_default="5")
 
     business = db.relationship("Business", back_populates="settings")
 

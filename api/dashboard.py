@@ -4,7 +4,7 @@ from decimal import Decimal
 from flask import g
 from sqlalchemy import func
 
-from models import OPEN_BUNDLE_STATUSES, Bundle, Product, Purchase, SupplierLedgerEntry, User, db
+from models import OPEN_BUNDLE_STATUSES, Bundle, Invoice, Product, Purchase, SupplierLedgerEntry, User, db
 from services import catalog_service
 from utils.auth import has_permission, require_permission
 from utils.http import ok
@@ -45,6 +45,26 @@ def dashboard_summary():
         payable = scalar(db.select(func.coalesce(func.sum(SupplierLedgerEntry.credit - SupplierLedgerEntry.debit), 0))
                          .where(SupplierLedgerEntry.business_id == bid))
         data["payable"] = Decimal(payable).quantize(Decimal("0.01"))
+    if has_permission("invoices.view"):
+        from services.clock import business_today
+        today = business_today(bid)
+        billed = db.select(func.count(Invoice.id), func.coalesce(func.sum(Invoice.total), 0)).where(
+            Invoice.business_id == bid, Invoice.invoice_date == today,
+            Invoice.order_status.in_(("confirmed", "processing", "completed")))
+        count, total = db.session.execute(billed).one()
+        data["sales"] = {
+            "today_bills": count, "today_total": Decimal(total).quantize(Decimal("0.01")),
+            "drafts": scalar(db.select(func.count(Invoice.id)).where(Invoice.business_id == bid,
+                                                                     Invoice.order_status == "draft")),
+        }
+    if has_permission("orders.view"):
+        open_orders = (Invoice.business_id == bid, Invoice.order_status.in_(("confirmed", "processing")))
+        data["orders"] = {
+            "to_dispatch": scalar(db.select(func.count(Invoice.id)).where(
+                *open_orders, Invoice.delivery_status.in_(("in_shop", "ready_for_dispatch")))),
+            "in_transit": scalar(db.select(func.count(Invoice.id)).where(
+                *open_orders, Invoice.delivery_status.in_(("dispatched", "on_the_way", "reached_destination")))),
+        }
     if has_permission("users.view"):
         data["users"] = {"active": scalar(db.select(func.count(User.id)).where(User.business_id == bid, User.is_active.is_(True)))}
     return ok(data)

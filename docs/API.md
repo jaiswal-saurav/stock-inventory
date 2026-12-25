@@ -62,7 +62,7 @@ require an `Idempotency-Key` header (the frontend helper `withIdempotency()` add
 |---|---|---|---|
 | POST | `/auth/login` | public | Body `{email, password, remember_me}`. Returns the current user (as `/auth/me`). 5 failures per IP+email lock for 15 min. |
 | POST | `/auth/logout` | public | Ends the session. |
-| GET | `/auth/me` | signed in | User, `roles`, `permissions` (codes), `is_owner`, `business {id, name}`. |
+| GET | `/auth/me` | signed in | User, `roles`, `permissions` (codes), `is_owner`, `business {id, name, state_code, max_staff_discount_percent}`. |
 | POST | `/auth/refresh` | signed in | Extends the session; returns `/auth/me`. |
 
 ### Users
@@ -94,13 +94,13 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size). |
+| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size), `max_staff_discount_percent` (billing discount limit without a price override, 0–100). |
 | PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. |
 | GET | `/payment-methods` | signed in | `?is_active`. Cash, UPI, Bank transfer and Cheque are created with every business. |
 | POST | `/payment-methods` | `business.settings.manage` | `{name, kind}`; kind: cash, upi, bank, cheque, card, other. |
 | PATCH | `/payment-methods/{id}` | `business.settings.manage` | name, kind, is_active, sort_order. |
 | GET | `/meta/states` | signed in | GST state codes and names. |
-| GET | `/dashboard/summary` | `dashboard.view` | KPI blocks, each only if the user may see that module: `stock`, `purchases`, `payable`, `users`. `stock.low_stock` counts active products at or below their reorder level. |
+| GET | `/dashboard/summary` | `dashboard.view` | KPI blocks, each only if the user may see that module: `stock`, `inventory`, `purchases`, `payable`, `sales` (`today_bills`, `today_total` of confirmed bills dated today, `drafts`), `orders` (`to_dispatch`, `in_transit`), `users`. `stock.low_stock` counts active products at or below their reorder level. |
 
 ### Products & categories
 
@@ -223,7 +223,58 @@ supplier returns and a negative opening balance are *credits*. Allocations link 
 | POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?, allocations?: [{bill_id, amount}]}`. Number `SP-00001`. Future dates rejected. `allocations` settles the chosen bills first (400 for a bill twice, a bill that isn't this supplier's open bill, more than its outstanding, or more than the payment); the rest goes oldest first. Returns the payment with `allocations` and `unallocated`. |
 | POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. The bills it settled reopen. |
 
-`stock_movements`, `supplier_ledger_entries` and `qr_print_logs` are append-only: a database trigger rejects UPDATE and DELETE.
+`stock_movements`, `supplier_ledger_entries`, `qr_print_logs` and `invoice_events` are append-only: a database trigger rejects UPDATE and DELETE.
+
+### Billing (invoices) and orders
+
+Phase 5. One invoice row is also the customer's **order**, with three separate statuses:
+
+- `order_status`: `draft → confirmed → processing → completed`, or `cancelled`.
+- `delivery_status`: `in_shop → ready_for_dispatch → dispatched → on_the_way → reached_destination → delivered`, or `failed_returned`.
+- `payment_status`: `unpaid | partially_paid | paid | overpaid` (kept up to date by payments in Phase 6; always `unpaid` for now).
+
+**Bill types** (`doc_type`): `tax_invoice` (GST, numbered from the invoice prefix, e.g. `INV-00001`) and `estimate`
+(no GST, not a tax document, own series `EST-00001`). Numbers are given on confirmation; a draft has none.
+
+**Stock.** A draft changes nothing. Confirming reserves each line's pieces (available → reserved); dispatch turns them into
+a sale (reserved → sold); cancelling releases them. Lines are bundle-based: one line = some or all pieces of one bundle.
+
+**Amounts** (server-side, rounded half-up to paise, all money as strings):
+
+1. `list_amount` = bundle selling price ÷ pieces in the bundle × pieces sold (a whole bundle costs exactly its price).
+2. `amount` = `list_amount`, or `rate_per_piece × pieces` when the rate was changed (`rate_overridden`).
+3. Line discount: `discount_percent` of `amount`.
+4. Bill discount (`bill_discount`, an amount) is spread over the lines in proportion (`bill_discount_share`; the last line takes the rounding).
+5. `taxable_amount` → GST at the product's rate: CGST + SGST if the customer's state equals the business state (or the customer has no state), else IGST. Estimates: 0.
+6. `total` is rounded to the rupee; `round_off` holds the difference (±0.50).
+
+**Price limits.** Anyone with `invoices.create` may give discounts up to `max_staff_discount_percent` (business setting,
+default 5) per line and on the whole bill. A changed rate, or a bigger discount, needs `prices.override` (403
+`override_required`, `details.reasons`) and an `override_reason` (400 without it). The approver and reason are stored
+(`override_by`, `override_reason`). Later edits by others keep the approval as long as they don't go beyond it (same changed
+rate, discounts no higher); removing the override clears it.
+
+**Amend before dispatch.** `POST /invoices/{id}/amend` creates a linked draft (`replaces_invoice_id`). Confirming that draft
+cancels the original ("Replaced by INV-…") and reserves the new lines in one transaction; until then the original stays valid.
+After dispatch, corrections go through returns / credit notes (Phase 6).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/invoices` | `invoices.view` | `?q&doc_type&order_status&delivery_status&payment_status&customer_id&date_from&date_to`; statuses accept a comma list. Sort `invoice_date, number, total, customer, order_status, delivery_status, created_at`. `q` matches number, customer name / code / phone, LR / tracking no., transporter. |
+| POST | `/invoices` | `invoices.create` | Draft. `{doc_type?, customer_id?, invoice_date?, due_date?, bill_discount?, override_reason?, delivery_address?, notes?, lines: [{bundle_id, pieces, rate_per_piece?, discount_percent?}]}`. 400 per line (`lines.0.pieces`: "Only 7 pieces of bundle B-00002 are available"); a bundle once per bill. |
+| GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `lines` (with `list_rate_per_piece`, `is_full_bundle`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`. |
+| PATCH | `/invoices/{id}` | `invoices.create` | Drafts only (409 `not_draft`). Same body as POST; `lines` replaces all lines. |
+| DELETE | `/invoices/{id}` | `invoices.create` | Drafts only. |
+| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. |
+| POST | `/invoices/{id}/dispatch` | `invoices.dispatch` | **Idempotent.** `{delivery_method: pickup\|transport\|own_vehicle\|courier, transporter?, tracking_no?, vehicle_no?, delivery_address?, dispatch_date?, expected_delivery_date?, note?}`. Pieces become sold. `pickup` → delivered and completed at once; otherwise dispatched and processing. 409 if already dispatched, cancelled or a draft. |
+| POST | `/invoices/{id}/cancel` | `invoices.cancel` | **Idempotent.** `{reason}`. Before dispatch only (409 `already_dispatched`); releases the pieces; the number stays on record. Drafts are deleted instead (409 `is_draft`). |
+| POST | `/invoices/{id}/amend` | `invoices.cancel` + `invoices.create` | **Idempotent.** Confirmed, undispatched bills only. Returns the new draft (201). One open amendment per bill (409 `amendment_open`, `details.invoice_id`). |
+| GET | `/orders` | `orders.view` | Confirmed bills (no drafts); same filters as `/invoices`. |
+| GET | `/orders/{id}/delivery-events` | `orders.view` | Order and delivery history, oldest first: `{kind: order\|delivery, from_status, to_status, note, details, created_by, created_at}`. Append-only. |
+| POST | `/orders/{id}/delivery-events` | `orders.manage` | **Idempotent.** `{status?, note?, transporter?, tracking_no?, vehicle_no?, delivery_address?, expected_delivery_date?}`. Before dispatch: `in_shop ↔ ready_for_dispatch` (ready sets the order to processing). After dispatch: forward only, to any later step or `failed_returned`; `delivered` completes the order. `dispatched` itself must go through `/dispatch` (422 `use_dispatch`); other moves 422 `invalid_transition` with `details.allowed`. Same status + a note or tracking change records an update. |
+
+The print screen `/print/bill/{id}?format=a4|thermal` lays the bill out for A4 or an 80 mm roll; the browser's
+"Save as PDF" produces the file to attach on WhatsApp (the WhatsApp button opens `wa.me/91…` with a ready message).
 
 ### Idempotency
 

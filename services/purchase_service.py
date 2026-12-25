@@ -100,7 +100,7 @@ def get_purchase(business_id, purchase_id, for_update=False):
     stmt = Purchase.for_business(business_id).where(Purchase.id == purchase_id)
     if for_update:
         # Lock only the purchase row (the joined supplier must not be locked by FOR UPDATE).
-        stmt = stmt.with_for_update(of=Purchase)
+        stmt = stmt.execution_options(populate_existing=True).with_for_update(of=Purchase)
     purchase = db.session.execute(stmt).unique().scalar_one_or_none()
     if purchase is None:
         raise NotFound("Purchase not found.")

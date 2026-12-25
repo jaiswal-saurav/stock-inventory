@@ -21,6 +21,7 @@ FIXED_PREFIXES = {
     "supplier_payment": "SP-",
     "stock_adjustment": "ADJ-",
     "stock_count": "SC-",
+    "estimate": "EST-",  # estimates are not tax invoices, so they have their own series
 }
 
 
@@ -31,7 +32,7 @@ def next_number(business_id, doc_type):
     seq = db.session.execute(
         db.select(DocumentSequence)
         .where(DocumentSequence.business_id == business_id, DocumentSequence.doc_type == doc_type)
-        .with_for_update()
+        .execution_options(populate_existing=True).with_for_update()
     ).scalar_one_or_none()
     if seq is None:
         # First use: create the row, then lock it. A concurrent creator hits the unique

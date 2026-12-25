@@ -14,7 +14,9 @@ def _me_payload(user):
     data = serialize_user(user)
     data["permissions"] = user.permission_codes
     data["is_owner"] = user.is_owner
-    data["business"] = {"id": user.business.id, "name": user.business.name, "state_code": user.business.state_code}
+    data["business"] = {"id": user.business.id, "name": user.business.name, "state_code": user.business.state_code,
+                        # Billing screens show the staff discount limit before the server enforces it.
+                        "max_staff_discount_percent": user.business.settings.max_staff_discount_percent}
     return data
 
 

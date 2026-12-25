@@ -36,3 +36,50 @@ def resolve_state(validator, gstin_field="gstin", code_field="state_code", name_
         clean[code_field] = code
     if code_field in clean:
         clean[name_field] = STATES[code] if code else None
+
+
+_ONES = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+         "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen")
+_TENS = ("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
+
+
+def _below_hundred(n):
+    return _ONES[n] if n < 20 else (_TENS[n // 10] + (" " + _ONES[n % 10] if n % 10 else ""))
+
+
+def _below_thousand(n):
+    hundreds, rest = divmod(n, 100)
+    parts = [_ONES[hundreds] + " Hundred"] if hundreds else []
+    if rest:
+        parts.append(_below_hundred(rest))
+    return " ".join(parts)
+
+
+def number_in_words(n):
+    """Whole number in Indian words: 125000 -> 'One Lakh Twenty Five Thousand'."""
+    if n == 0:
+        return "Zero"
+    parts = []
+    crore, n = divmod(n, 10_000_000)
+    if crore:
+        parts.append(number_in_words(crore) + " Crore")
+    lakh, n = divmod(n, 100_000)
+    if lakh:
+        parts.append(_below_hundred(lakh) + " Lakh")
+    thousand, n = divmod(n, 1000)
+    if thousand:
+        parts.append(_below_hundred(thousand) + " Thousand")
+    if n:
+        parts.append(_below_thousand(n))
+    return " ".join(parts)
+
+
+def rupees_in_words(amount):
+    """Decimal amount -> 'Rupees One Thousand Two Hundred Fifty and Fifty Paise Only'."""
+    from decimal import ROUND_HALF_UP, Decimal
+    paise_total = int((Decimal(amount) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    rupees, paise = divmod(abs(paise_total), 100)
+    words = "Rupees " + number_in_words(rupees)
+    if paise:
+        words += " and " + _below_hundred(paise) + " Paise"
+    return words + " Only"

@@ -119,6 +119,12 @@ export default {
           ]
         },
         {
+          title: 'Billing', icon: 'point_of_sale', hint: 'Limits for billing staff. A bigger discount or a changed rate needs the price-override permission and a reason.',
+          fields: [
+            { key: 'max_staff_discount_percent', label: 'Max discount without override (%)', type: 'number', hint: 'Per line and for the whole bill' }
+          ]
+        },
+        {
           title: 'Document numbering', icon: 'tag', hint: 'Prefixes for automatically numbered documents.', preview: true,
           fields: [
             { key: 'invoice_prefix', label: 'Invoice prefix' },

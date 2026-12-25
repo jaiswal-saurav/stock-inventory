@@ -8,6 +8,9 @@ from .catalog import Product, ProductCategory  # noqa: F401
 from .partners import Customer, Supplier  # noqa: F401
 from .payments import DEFAULT_PAYMENT_METHODS, PAYMENT_KINDS, PaymentMethod  # noqa: F401
 from .purchasing import Purchase, PurchaseLine, SupplierAllocation, SupplierLedgerEntry, SupplierPayment  # noqa: F401
+from .sales import (  # noqa: F401
+    DELIVERY_METHODS, DELIVERY_STATUSES, DOC_TYPES, ORDER_STATUSES, PAYMENT_STATUSES, Invoice, InvoiceEvent, InvoiceLine,
+)
 from .inventory import (  # noqa: F401
     ADJUSTMENT_ACTIONS, ADJUSTMENT_STATUSES, BUCKET_COLUMNS, BUNDLE_STATUSES, LABEL_LAYOUTS, ON_HAND_BUCKETS,
     OPEN_BUNDLE_STATUSES, RESERVATION_STATUSES, STOCK_BUCKETS, Bundle, BundleQrCode, QrPrintLog, StockAdjustment,

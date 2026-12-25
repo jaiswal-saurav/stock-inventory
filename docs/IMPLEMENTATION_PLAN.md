@@ -53,7 +53,7 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | **3** ✅ | Bundles & QR | Bundle list/detail, opaque QR token, QR label print + reprint log, revoke/replace QR, atomic bundle split with lineage, `GET /scan/{token}`. | QR lookup and split tests pass. | Q1 |
 | **4** ✅ | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
 | **4b** ✅ | Catch-up (client list, §6) | Low-stock alert: reorder level per product, "Low stock" filter + dashboard tile + warning on scan. Excel (.xlsx) export on every existing list (products, suppliers, customers, purchases, bundles, stock summary, movements, adjustments, supplier ledger, supplier payments) using the list's current filters. Supplier payments allocated to purchase bills (bill-wise outstanding, oldest first by default) + supplier statement PDF. Units: product `unit` (PCS / BOX / KG …) per Q11. Responsive pass on scan, bundle, stock and count screens for phones on the shop Wi-Fi. **Done 2026-12-25 except units, which wait for Q11** (moved to Phase 5 if the answer comes then). Evidence: 111 tests pass (11 new: oldest-first and chosen-bill allocation, validation, advance, reversal, opening balance, supplier return, 4 concurrent payments never over-allocate, bills/statement permissions, low stock, export page size); migration back-fill checked on a copy with opening balances, purchases, a reversed payment and a return (balances unchanged, every supplier consistent, downgrade/upgrade clean); browser walk-through incl. Excel files opened and checked, statement PDF, and phone width 390 px (no sideways scrolling, menu closed on phones). | Tests for reorder level, export row counts = list totals, allocation never exceeds a bill; screens usable at 390 px width. | Q11 (units only) |
-| **5** | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. **Plus (§6):** bill types per Q10 (GST tax invoice / non-GST bill of supply or estimate, each with its own automatic number series); GST % per line from the product, changeable with permission; bill shows subtotal → discount → taxable value → CGST/SGST or IGST → round-off → total, with HSN-wise tax summary; line and bill discounts with limits by role; **PDF download and print** (A4 and 80 mm thermal); **WhatsApp share** per Q12; "edit old bill" done as *amend* (cancel + re-issue linked to the original, or credit note once dispatched), drafts freely editable; customer purchase history tab; low-stock warning while billing; units in billing (Q11). | End-to-end billing acceptance tests pass, incl. tax maths, PDF content and amend trail. | Q2, Q10–Q12 |
+| **5** ✅ | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. **Plus (§6):** bill types per Q10 (GST tax invoice / non-GST bill of supply or estimate, each with its own automatic number series); GST % per line from the product, changeable with permission; bill shows subtotal → discount → taxable value → CGST/SGST or IGST → round-off → total, with HSN-wise tax summary; line and bill discounts with limits by role; **PDF download and print** (A4 and 80 mm thermal); **WhatsApp share** per Q12; "edit old bill" done as *amend* (cancel + re-issue linked to the original, or credit note once dispatched), drafts freely editable; customer purchase history tab; low-stock warning while billing; units in billing (Q11). **Done 2026-12-25** (branch `phase-5-billing`). Units: pieces only, a whole bundle prints as "1 box" (Q11), so no unit field was needed. Evidence: 127 tests pass (16 new): proportional part-bundle price, GST + round-off, bill discount spread and IGST, HSN summary, estimate series, staff discount limit and owner override with reason, approval kept within its terms, confirm reserves / dispatch sells / cancel releases, idempotent confirm, customer and stock required, Manager amend trail, abandoned amendment, delivery history, business isolation, 3 concurrent confirms never oversell, dashboard; migration downgrade/upgrade clean; production build; browser walk-through (billing staff, manager, owner, phone width) with stock reconciling and no console errors. | End-to-end billing acceptance tests pass, incl. tax maths, PDF content and amend trail. | Q2, Q10–Q12 |
 | **6** | Payments, returns & cash | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes (with GST reversal). **Plus (§6):** udhaar/credit tracking with due dates and payment reminders (WhatsApp text); cash vs online by payment method kind; **expenses and other income** (categories, payment method, bill photo optional); **cash book / cash in hand**: opening cash, cash sales and receipts, cash expenses, cash supplier payments, bank deposits/withdrawals, daily close with counted cash and difference. | Ledgers and cash book balance; return limits enforced; no duplicate settlement; day close locks the day. | Q5, Q8, Q13 |
 | **7** | Reports & hardening | Dashboard KPIs, sales / purchase / stock / gross-margin / returns / collections / outstanding reports (server-side filters), audit log viewer, backup + restore scripts, offline test. **Plus (§6):** daily and monthly **profit & loss** (sales − returns − cost of goods sold − expenses + other income); **GST reports**: GSTR-1 (B2B, B2C, HSN summary, credit notes), GSTR-3B summary, purchase/ITC register, all exportable; low-stock and stock-ageing reports; customer and supplier outstanding with ageing; day book; **Excel export on every report**; **automatic backup** (scheduled `pg_dump` + copy to a second disk/USB/cloud per Q14, retention, failure alert on dashboard) and a tested restore; **crash recovery** requirements below. | Acceptance tests (spec §14), P&L and GST totals match the invoices, and a restore test pass. | Q14 |
 | **8** | Packaging & release | Ubuntu install script, Nginx + Gunicorn systemd units, firewall notes, update/rollback scripts, release manifest, user docs. **Plus (§6):** mobile access on the shop Wi-Fi (HTTPS on the LAN so phone cameras can scan QR codes; installable as an app/PWA); optional remote access per Q14; PostgreSQL durability settings, UPS/auto-start after power cut, documented recovery steps. | Clean-machine install, update, power-cut and restore drills verified. | Q6, Q14 |
@@ -87,11 +87,16 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | P4b | Who approves adjustments? | **Approver, not requester.** Requests need `inventory.adjust`; applying needs `inventory.approve`, and nobody approves their own request. The Owner's own adjustments apply at once. |
 | P4c | Returns to a supplier? | **Pieces + debit note.** Returned pieces leave stock and a debit (cost share + GST at the purchase line's rate) goes into the supplier ledger, reducing the balance owed. |
 | P4d | Stock locations? | **One location.** No rack/godown tracking in release 1. |
+| Q10 | GST and non-GST bills? | **Tax invoice + estimate.** GST tax invoice (`INV-`, from the invoice prefix) and an estimate / rough bill (`EST-`, no GST, marked "not a tax invoice"). Both reserve and sell stock the same way. |
+| Q2 | Negotiated prices and discounts? | **Limits by role.** Staff may discount up to a % the Owner sets (`max_staff_discount_percent`, default 5) per line and on the whole bill. A changed rate or bigger discount needs `prices.override` (Owner) and a reason, recorded on the bill with the approver. Others may then edit the bill without going beyond the approval. |
+| Q11 | Units? | **Pieces only; box = bundle.** Whole pieces, no decimal stock. A line sells a full bundle (printed "1 box") or some of its pieces. |
+| Q12 | WhatsApp? | **Share the PDF manually.** The bill prints / saves as PDF (A4 or 80 mm); a WhatsApp button opens `wa.me/91…` with a ready message and the user attaches the PDF. No paid API. |
+| Q13 | Edit old bills? (default announced 2026-12-25, not objected) | **Amend before dispatch only, by Owner or Manager,** as a linked cancel-and-reissue: the corrected copy gets a new number and cancels the original when it is confirmed. After dispatch, changes go through returns / credit notes (Phase 6). The Manager role now has `invoices.create/confirm/dispatch/cancel` (migration adds them to existing Manager roles). |
 
 ### Before Phases 3–6 (business — ask the shop, spec §17)
 
 1. Are all sarees in a bundle the same design/value, or can a bundle be mixed?
-2. Can a full bundle be sold at a negotiated price different from the listed bundle price?
+2. ~~Negotiated bundle prices?~~ Answered: limits by role, override with reason (Q2).
 3. ~~When is stock deducted?~~ Answered: reserve at confirmation, deduct at dispatch (P4a).
 4. Is GST invoicing required, and with which registration/tax setup?
 5. Can one payment settle several outstanding invoices for the same customer?
@@ -99,10 +104,10 @@ Each phase: plan + files listed before starting → implement → tests → repo
 7. Is supplier payment / supplier ledger tracking needed in release 1?
 8. Is customer credit allowed without an advance payment? Who approves?
 9. Hindi UI, English UI, or both?
-10. "GST and non-GST bills": is the business GST-registered (regular or composition)? Non-GST bills from a registered business can only be a *bill of supply* (exempt goods / composition) or an *estimate* that is not a tax document — which is wanted? Separate number series?
-11. Units: are sarees ever sold by BOX or KG, or is "box" just our bundle? If KG/metre is needed, which products and do they need decimal stock?
-12. WhatsApp: is internet available at the counter? Option A: share the PDF from the phone/PC with WhatsApp (no cost, manual tap). Option B: WhatsApp Business API sends automatically (needs internet, a provider account and per-message fees).
-13. "Edit old bills": who may amend a bill, and up to how many days after issue? (A dispatched GST bill can't be silently changed; we amend with a cancellation/credit note trail.)
+10. ~~GST and non-GST bills?~~ Answered: tax invoice + estimate (Q10).
+11. ~~Units?~~ Answered: pieces only; box = bundle (Q11).
+12. ~~WhatsApp?~~ Answered: share the PDF manually (Q12).
+13. ~~Edit old bills?~~ Default applied: amend before dispatch by Owner/Manager; credit note after (Q13). Day limit not set; tell us if one is wanted.
 14. Backup and access: where should the automatic backup be copied (second disk, USB, Google Drive)? Must the owner see the system from outside the shop (mobile data), or only on the shop Wi-Fi?
 
 ---
@@ -148,30 +153,40 @@ Phase 4 notes:
 - Counts are blind: the expected number is shown only after a bundle is counted. Uncounted bundles are never adjusted.
 - Next: Phase 5 (billing / POS and orders), which uses the reservation functions. Questions 2, 5, 8 and 9 in §4 are needed.
 
+| 5 | Done 2026-12-25 (branch `phase-5-billing`) | 127 backend tests pass (16 new; see the Phase 5 row in §3); migration upgrade → downgrade → upgrade clean; production build passes; browser walk-through on a throwaway database: billing staff scan by code, duplicate and unknown scans, discount over the limit blocked, Ctrl+S / F9, confirm reserves; print A4 and 80 mm; WhatsApp link with the customer's number; manager marks ready, dispatches by transport (LR, vehicle) and delivered; owner bills another state with a changed rate and reason (IGST); manager amends it (INV-00002 cancelled, replaced by INV-00003); estimate EST-00001; bills, orders and customer history lists; phone width 390 px; stock reconciles, no console errors |
+
+Phase 5 notes:
+- Delivered: `invoices` (doc type, three statuses, customer snapshot, totals, override, delivery details, amend link), `invoice_lines` (bundle, pieces, list price, rate, discounts, HSN / GST, tax, cost, reservation), append-only `invoice_events`; `business_settings.max_staff_discount_percent`; `EST-` series. Screens: New bill (counter / POS with scan box, F2 / Ctrl+S / F9, live totals, low-stock warning, override panel), Bills, Orders & delivery, bill page (statuses, items, HSN summary, history, dispatch / delivery / amend / cancel, WhatsApp), print page (A4 and 80 mm), customer page with purchase history; dashboard tile "Sales today" and quick actions.
+- Fixed while building: locking reads (`SELECT … FOR UPDATE`) now refresh rows already loaded in the session (`populate_existing`). Without it, confirming two bills for the same bundle at the same moment could both succeed on stale counts. Found by the new concurrency test; applied to every locking read.
+- Default roles: Billing Staff can bill and confirm but not dispatch, cancel or amend; Manager can do all four; only the Owner has `prices.override`. The Owner can grant dispatch to Billing Staff in Roles if the counter hands goods over itself.
+- Payment status stays "Unpaid" until Phase 6 (receipts, allocation, customer ledger, credit limit).
+- On a phone the bill's line table scrolls sideways for rate / discount; the counter is meant for a PC with a scanner.
+- Next: Phase 6 (payments, returns, cash book). Questions 5, 8 and 9 in §4 are needed.
+
 ---
 
 ## 6. Client requirements (WhatsApp list) — traceability
 
-Checked against what is built (Phases 1–4), not only the spec. ✅ built · 🟡 partly built · ❌ not built yet · ⏭ belongs to a later phase.
+Checked against what is built (Phases 1–5), not only the spec. ✅ built · 🟡 partly built · ❌ not built yet · ⏭ belongs to a later phase.
 
 | Client requirement | Built so far | Status | Where it goes |
 |---|---|---|---|
-| GST and non-GST bills | Purchases: GST per line, CGST/SGST vs IGST by state, 0 % allowed. No sales bills yet. | ⏭ | Phase 5 (bill types, Q10) |
-| Automatic invoice number | Row-locked numbering per business (PUR-, SP-, B-, ADJ-, SC-); prefixes in settings. | ✅ (engine) | Phase 5 adds the invoice series |
-| Item name, code, qty, rate, total | Products (name, SKU, design, HSN), purchase lines with totals. | ✅ purchases / ⏭ sales | Phase 5 |
-| Discount option | Not on purchases or sales. | ⏭ | Phase 5 (line + bill discount, role limits) |
-| Select GST percentage | GST rate list on products; snapshot on purchase lines. | ✅ | Phase 5 reuses it on bill lines |
-| GST shown separately after subtotal | Purchase totals show CGST/SGST/IGST and round-off. No printed bill. | 🟡 | Phase 5 (bill layout + HSN summary) |
-| Download / print PDF bills | QR labels print; supplier statement prints / saves as PDF (4b). No sales bill PDF. | ⏭ | Phase 5 (A4 + thermal) |
-| View old bills | Purchase list/detail with filters. | ✅ purchases / ⏭ sales | Phase 5 |
-| Edit old bills | Posted purchases are locked (by design). | ⏭ different approach | Phase 5 amend trail (Q13) |
-| Share bills on WhatsApp | — | ❌ | Phase 5 (Q12); reminders in Phase 6 |
-| Stock updates automatically | Posting, split, adjustments, counts, reservations; reconcile check. | ✅ | Phase 5 hooks sales into it |
-| Low-stock alert | Reorder level per product; "Low stock" filter on products and stock; dashboard count; warning on scan (4b). | ✅ | Phase 5 warns while billing |
+| GST and non-GST bills | GST tax invoice (`INV-`) and non-GST estimate (`EST-`), each numbered automatically (Q10). | ✅ | Phase 5 |
+| Automatic invoice number | Row-locked numbering per business: INV- (prefix in settings), EST-, PUR-, SP-, B-, ADJ-, SC-. | ✅ | Phase 5 |
+| Item name, code, qty, rate, total | Purchase lines and bill lines (design, bundle code, HSN, pieces / box, rate per piece, total). | ✅ | Phase 5 |
+| Discount option | Line % and bill amount discounts; staff limit with owner override and reason (Q2). | ✅ | Phase 5 |
+| Select GST percentage | GST rate on products, copied to purchase and bill lines; IGST vs CGST + SGST by state. | ✅ | Phase 5 |
+| GST shown separately after subtotal | Bill: amount → discount → taxable value → CGST/SGST or IGST → round-off → total, plus HSN-wise summary and amount in words. | ✅ | Phase 5 |
+| Download / print PDF bills | Bill print page, A4 and 80 mm thermal; "Save as PDF" from the browser. | ✅ | Phase 5 |
+| View old bills | Bills list with search and filters (type, statuses, customer, dates), Excel export; bill page. | ✅ | Phase 5 |
+| Edit old bills | Drafts editable; confirmed bills amended before dispatch (linked cancel + reissue) by Owner / Manager (Q13). | ✅ (amend trail) | Credit notes after dispatch: Phase 6 |
+| Share bills on WhatsApp | WhatsApp button opens the customer's chat with a ready message; the PDF is attached by hand (Q12). | ✅ | Reminders in Phase 6 |
+| Stock updates automatically | Posting, split, adjustments, counts; bills reserve on confirm and sell on dispatch; reconcile check. | ✅ | — |
+| Low-stock alert | Reorder level per product; "Low stock" filter; dashboard count; warning on scan and while billing. | ✅ | — |
 | Product-wise purchase and selling rates | Per bundle and per piece, cost hidden from billing staff. | ✅ | — |
-| PCS, BOX, KG units | Pieces only (bundle ≈ box). Waiting for the client's answer to Q11. | ❌ waiting on Q11 | Phase 5 (with billing) once Q11 is answered |
+| PCS, BOX, KG units | Pieces only; a whole bundle prints as 1 box (Q11). KG not needed. | ✅ (as decided) | — |
 | Customer name and mobile | Customer master with phone, GSTIN, credit limit. | ✅ | — |
-| Customer purchase history | Needs sales. | ⏭ | Phase 5 |
+| Customer purchase history | Customer page with all their bills (filters, export). | ✅ | Phase 5 |
 | Customer outstanding / payment history | Opening balance stored only. | ⏭ | Phase 6 |
 | Supplier details and purchase history | Supplier page, purchases filter by supplier. | ✅ | — |
 | Supplier payment and outstanding | Ledger, running balance, payments + reversal, returns as debit notes; payments settle bills (oldest first or chosen), advances, bill-wise outstanding with age, supplier statement PDF (4b). | ✅ | Ageing report Phase 7 |

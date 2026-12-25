@@ -1,4 +1,6 @@
 """Business (tenant) creation and settings."""
+from decimal import Decimal
+
 from models import DEFAULT_PAYMENT_METHODS, Business, BusinessSettings, PaymentMethod, Role, User, db
 from utils.http import Conflict
 
@@ -9,7 +11,7 @@ from .permissions import DEFAULT_ROLES, permissions_by_code, sync_permissions
 BUSINESS_FIELDS = ("name", "legal_name", "phone", "email", "gstin", "address_line1", "address_line2",
                    "city", "state", "state_code", "pincode")
 SETTINGS_FIELDS = ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix",
-                   "return_prefix", "default_invoice_due_days", "label_layout")
+                   "return_prefix", "default_invoice_due_days", "label_layout", "max_staff_discount_percent")
 
 
 def create_business(*, name, owner_email, owner_password, owner_first_name, owner_last_name=None, **business_fields):
@@ -58,9 +60,12 @@ def update_settings(business, changes):
         if field in BUSINESS_FIELDS:
             setattr(business, field, value)
         elif field in SETTINGS_FIELDS:
+            if isinstance(value, Decimal):
+                value = value.quantize(Decimal("0.01"))
             setattr(business.settings, field, value)
     after = serialize_settings(business)
-    diff = {k: {"from": before[k], "to": after[k]} for k in after if before[k] != after[k]}
+    plain = lambda v: str(v) if isinstance(v, Decimal) else v  # noqa: E731
+    diff = {k: {"from": plain(before[k]), "to": plain(after[k])} for k in after if before[k] != after[k]}
     if diff:
         audit.record("business.settings_updated", entity_type="business", entity_id=business.id, details=diff)
     db.session.commit()

@@ -66,7 +66,7 @@ def _get_reservation(business_id, reservation_id):
     res = db.session.execute(
         db.select(StockReservation).where(StockReservation.business_id == business_id,
                                           StockReservation.id == reservation_id)
-        .with_for_update(of=StockReservation)).unique().scalar_one_or_none()
+        .execution_options(populate_existing=True).with_for_update(of=StockReservation)).unique().scalar_one_or_none()
     if res is None:
         raise NotFound("Reservation not found.")
     if res.status != "active":
@@ -157,7 +157,7 @@ def get_adjustment(business_id, adjustment_id, for_update=False):
     stmt = db.select(StockAdjustment).where(StockAdjustment.business_id == business_id,
                                             StockAdjustment.id == adjustment_id)
     if for_update:
-        stmt = stmt.with_for_update(of=StockAdjustment)
+        stmt = stmt.execution_options(populate_existing=True).with_for_update(of=StockAdjustment)
     adj = db.session.execute(stmt).unique().scalar_one_or_none()
     if adj is None:
         raise NotFound("Adjustment not found.")
@@ -273,7 +273,7 @@ def cancel_adjustment(business_id, actor, adjustment_id, can_approve):
 def get_count(business_id, count_id, for_update=False):
     stmt = db.select(StockCount).where(StockCount.business_id == business_id, StockCount.id == count_id)
     if for_update:
-        stmt = stmt.with_for_update()
+        stmt = stmt.execution_options(populate_existing=True).with_for_update()
     count = db.session.execute(stmt).scalar_one_or_none()
     if count is None:
         raise NotFound("Stock count not found.")
@@ -293,7 +293,7 @@ def _in_scope_stmt(business_id, count):
 def start_count(business_id, actor, category_id=None, product_id=None, note=None):
     open_count = db.session.execute(
         db.select(StockCount).where(StockCount.business_id == business_id, StockCount.status == "open")
-        .with_for_update()).scalar_one_or_none()
+        .execution_options(populate_existing=True).with_for_update()).scalar_one_or_none()
     if open_count:
         raise Conflict(f"Stock count {open_count.number} is still open. Finish or cancel it first.",
                        code="count_open", details={"id": open_count.id})

@@ -12,9 +12,8 @@
                  :empty-title="`No ${kind}s yet`" :empty-text="`Add your first ${kind} to get started.`">
       <template #body-cell-name="props">
         <q-td :props="props">
-          <component :is="kind === 'supplier' ? 'router-link' : 'div'"
-                     v-bind="kind === 'supplier' ? { to: { name: 'supplier-detail', params: { id: props.row.id } } } : {}"
-                     class="tw-flex tw-items-center tw-gap-3 tw-no-underline">
+          <router-link :to="{ name: `${kind}-detail`, params: { id: props.row.id } }"
+                       class="tw-flex tw-items-center tw-gap-3 tw-no-underline">
             <UserAvatar :name="props.row.name" :size="36" />
             <div class="tw-min-w-0">
               <div class="tw-font-medium tw-text-slate-900 tw-truncate">{{ props.row.name }}</div>
@@ -23,7 +22,7 @@
                 <span v-if="props.row.contact_person"> · {{ props.row.contact_person }}</span>
               </div>
             </div>
-          </component>
+          </router-link>
         </q-td>
       </template>
       <template #body-cell-gstin="props">
@@ -44,8 +43,8 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
-          <q-btn v-if="kind === 'supplier'" flat round dense icon="receipt_long" class="tw-text-slate-500"
-                 :to="{ name: 'supplier-detail', params: { id: props.row.id } }"><q-tooltip>Account &amp; history</q-tooltip></q-btn>
+          <q-btn flat round dense icon="receipt_long" class="tw-text-slate-500"
+                 :to="{ name: `${kind}-detail`, params: { id: props.row.id } }"><q-tooltip>{{ kind === 'supplier' ? 'Account & history' : 'Purchase history' }}</q-tooltip></q-btn>
           <q-btn v-if="canManage" flat round dense icon="edit" class="tw-text-slate-500" @click="open(props.row)"><q-tooltip>Edit</q-tooltip></q-btn>
         </q-td>
       </template>

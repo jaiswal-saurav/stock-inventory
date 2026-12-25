@@ -44,10 +44,13 @@ def update_settings():
          .string("purchase_prefix", max_length=20)
          .string("return_prefix", max_length=20)
          .integer("default_invoice_due_days", minimum=0, maximum=365)
-         .choice("label_layout", LABEL_LAYOUTS))
+         .choice("label_layout", LABEL_LAYOUTS)
+         .decimal("max_staff_discount_percent", minimum=0, maximum=100))
     resolve_state(v)
     if v.clean.get("timezone") and v.clean["timezone"] not in available_timezones():
         v.errors["timezone"] = "Unknown timezone"
+    if "max_staff_discount_percent" in v.clean and v.clean["max_staff_discount_percent"] is None:
+        v.errors["max_staff_discount_percent"] = "This field is required"
     for field in ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix", "return_prefix"):
         if field in body and v.clean.get(field) is None and field not in v.errors:
             v.errors[field] = "This field is required"

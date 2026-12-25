@@ -142,7 +142,7 @@ def bundle_detail(business_id, bundle, with_cost=False):
 def get_bundle(business_id, bundle_id, for_update=False):
     stmt = Bundle.for_business(business_id).where(Bundle.id == bundle_id)
     if for_update:
-        stmt = stmt.with_for_update(of=Bundle)
+        stmt = stmt.execution_options(populate_existing=True).with_for_update(of=Bundle)
     bundle = db.session.execute(stmt).unique().scalar_one_or_none()
     if bundle is None:
         raise NotFound("Bundle not found.")
@@ -228,7 +228,7 @@ def _printable(business_id, bundle_ids=None, purchase_id=None, lock=False):
         raise ValidationError("Choose bundles or a purchase.")
     stmt = stmt.order_by(Bundle.id)
     if lock:
-        stmt = stmt.with_for_update(of=Bundle)
+        stmt = stmt.execution_options(populate_existing=True).with_for_update(of=Bundle)
     bundles = db.session.execute(stmt).unique().scalars().all()
     if bundle_ids is not None and len(bundles) != len(set(bundle_ids)):
         raise NotFound("Some bundles were not found.")

@@ -30,7 +30,7 @@ def date_filter(column, name, op):
 
 
 from . import (  # noqa: E402,F401  (registers routes)
-    auth, bundles, business, catalog, dashboard, inventory, meta, parties, payment_methods, purchases, roles,
+    auth, bundles, business, catalog, dashboard, inventory, invoices, meta, parties, payment_methods, purchases, roles,
     supplier_accounts, system,
     users,
 )

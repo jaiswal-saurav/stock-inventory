@@ -69,7 +69,7 @@ DEFAULT_ROLES = [
     {
         "system_key": "manager",
         "name": "Manager",
-        "description": "Purchases, bundles, inventory, orders, customers and operational reports.",
+        "description": "Purchases, bundles, inventory, billing, dispatch, orders, customers and operational reports.",
         "permissions": [
             "dashboard.view", "business.settings.view", "users.view",
             "products.view", "products.manage", "suppliers.view", "suppliers.manage",
@@ -77,7 +77,8 @@ DEFAULT_ROLES = [
             "purchases.view", "purchases.manage", "purchases.receive", "supplier_ledger.view",
             "bundles.view", "bundles.manage", "bundles.split", "qr.print",
             "inventory.view", "inventory.adjust",
-            "invoices.view", "orders.view", "orders.manage",
+            "invoices.view", "invoices.create", "invoices.confirm", "invoices.dispatch", "invoices.cancel",
+            "orders.view", "orders.manage",
             "returns.view", "reports.view",
         ],
     },

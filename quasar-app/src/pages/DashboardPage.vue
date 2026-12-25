@@ -104,6 +104,10 @@ export default {
       const can = (...c) => this.authStore.can(...c)
       const num = v => (v === undefined ? '—' : Number(v).toLocaleString('en-IN'))
       return [
+        can('invoices.view') && { label: 'Sales today', value: s.sales === undefined ? '—' : formatINR(s.sales.today_total), icon: 'point_of_sale',
+          color: '#12b76a', shade: '#027a48',
+          hint: `${num(s.sales?.today_bills)} bills` + (s.orders?.to_dispatch ? ` · ${num(s.orders.to_dispatch)} to dispatch` : ''),
+          to: { name: 'invoices' } },
         can('products.view', 'bundles.view') && { label: 'Pieces in stock', value: num(s.stock?.pieces), icon: 'inventory_2',
           hint: `${num(s.stock?.bundles)} bundles` + (s.stock?.unlabelled ? ` · ${num(s.stock.unlabelled)} need labels` : '') +
             (s.stock?.low_stock ? ` · ${num(s.stock.low_stock)} low` : ''),
@@ -126,6 +130,16 @@ export default {
       const s = this.summary
       const can = (...c) => this.authStore.can(...c)
       return [
+        can('invoices.create') && { label: 'New bill', icon: 'point_of_sale', to: { name: 'bill-new' } },
+        can('orders.view') && s.orders?.to_dispatch > 0 && {
+          label: `${s.orders.to_dispatch} order${s.orders.to_dispatch === 1 ? '' : 's'} to dispatch`, icon: 'local_shipping',
+          to: { name: 'orders', query: { delivery_status: 'in_shop,ready_for_dispatch', order_status: 'confirmed,processing' } } },
+        can('orders.view') && s.orders?.in_transit > 0 && {
+          label: `${s.orders.in_transit} on the way`, icon: 'route',
+          to: { name: 'orders', query: { delivery_status: 'dispatched,on_the_way,reached_destination' } } },
+        can('invoices.create') && s.sales?.drafts > 0 && {
+          label: `${s.sales.drafts} draft bill${s.sales.drafts === 1 ? '' : 's'}`, icon: 'edit_note',
+          to: { name: 'invoices', query: { order_status: 'draft' } } },
         can('bundles.view') && { label: 'Scan a bundle', icon: 'qr_code_scanner', to: { name: 'scan' } },
         can('inventory.approve') && s.inventory?.pending_adjustments > 0 && {
           label: `Approve ${s.inventory.pending_adjustments} stock adjustment${s.inventory.pending_adjustments === 1 ? '' : 's'}`,
