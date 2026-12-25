@@ -233,8 +233,12 @@ export default {
       if (q.q) this.search = String(q.q)
       if (q.page) this.pagination.page = Math.max(1, parseInt(q.page, 10) || 1)
       if (q.page_size) this.pagination.rowsPerPage = parseInt(q.page_size, 10) || this.defaultPageSize
-      if (q.sort) this.pagination.sortBy = String(q.sort)
-      if (q.order) this.pagination.descending = q.order === 'desc'
+      // A sort from the URL is used only if this table can sort by it (another table on the same
+      // page, e.g. a different tab, may have left its own sort in the query).
+      if (q.sort && this.columns.some(c => c.sortable && c.name === String(q.sort))) {
+        this.pagination.sortBy = String(q.sort)
+        if (q.order) this.pagination.descending = q.order === 'desc'
+      }
       this.filters.forEach(f => {
         if (q[f.name] === undefined) return
         if (f.type === 'remote') {

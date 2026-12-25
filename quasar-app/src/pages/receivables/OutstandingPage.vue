@@ -115,6 +115,10 @@ export default {
     canPay () { return this.authStore.can('payments.create') },
     notDue () { return Math.max(0, Number(this.summary.receivable || 0) - Number(this.summary.overdue || 0)).toFixed(2) }
   },
+  watch: {
+    // Each tab has its own table; don't carry one tab's search, page or sort into the other.
+    tab () { this.$router.replace({ query: {} }).catch(() => {}) }
+  },
   created () { this.loadSummary() },
   methods: {
     formatINR,
