@@ -15,7 +15,7 @@
             <div class="si-section-title">Rollout plan</div>
             <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
           </div>
-          <StatusBadge label="Phase 4 live" tone="success" />
+          <StatusBadge label="Phase 5 live" tone="success" />
         </div>
         <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
           <div v-for="m in live" :key="m.phase"
@@ -83,7 +83,8 @@ export default {
         { phase: 1, label: 'Users, roles & settings' },
         { phase: 2, label: 'Products, suppliers & purchases' },
         { phase: 3, label: 'Bundles, QR labels & scanning' },
-        { phase: 4, label: 'Inventory, adjustments & stock counts' }
+        { phase: 4, label: 'Inventory, adjustments & stock counts' },
+        { phase: 5, label: 'Billing, orders & delivery' }
       ]
     }
   },

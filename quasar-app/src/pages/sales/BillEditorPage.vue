@@ -81,7 +81,7 @@
                 <div class="si-section-title">Bundles on this bill</div>
                 <div class="tw-text-xs si-muted">Rates are per piece, before GST. Part of a bundle is priced in proportion.</div>
               </div>
-              <div class="tw-text-sm tw-text-slate-600">{{ lines.length }} lines · {{ preview.pieces }} pcs</div>
+              <div class="tw-text-sm tw-text-slate-600">{{ lines.length }} {{ lines.length === 1 ? 'line' : 'lines' }} · {{ preview.pieces }} pcs</div>
             </div>
             <div v-if="errors.lines" class="tw-px-5 tw-pt-3 tw-text-sm tw-text-red-600">{{ errors.lines }}</div>
             <div class="tw-overflow-x-auto">

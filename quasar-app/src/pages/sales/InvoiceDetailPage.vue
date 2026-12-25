@@ -81,7 +81,7 @@
           <section class="si-card tw-overflow-hidden">
             <div class="tw-px-5 tw-py-4 tw-border-b tw-border-slate-200/70 tw-flex tw-items-center tw-justify-between">
               <div class="si-section-title">Items</div>
-              <div class="tw-text-sm tw-text-slate-600">{{ inv.line_count }} bundles · {{ inv.total_pieces }} pcs</div>
+              <div class="tw-text-sm tw-text-slate-600">{{ inv.line_count }} {{ inv.line_count === 1 ? 'bundle' : 'bundles' }} · {{ inv.total_pieces }} pcs</div>
             </div>
             <div class="tw-overflow-x-auto">
               <table class="tw-w-full tw-text-sm tw-border-collapse">
