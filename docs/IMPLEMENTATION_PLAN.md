@@ -52,10 +52,11 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | **2** ✅ | Masters & purchasing | Product categories, products, suppliers, customers, payment methods (CRUD + server tables); purchase drafts with lines (bundle count, pieces/bundle, purchase & selling price per bundle); receive/post purchase creating bundles and stock movements. | Posting 5 × 10-piece bundles creates 5 bundles and 50 available pieces. | — (decided, see §4) |
 | **3** ✅ | Bundles & QR | Bundle list/detail, opaque QR token, QR label print + reprint log, revoke/replace QR, atomic bundle split with lineage, `GET /scan/{token}`. | QR lookup and split tests pass. | Q1 |
 | **4** | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
-| **5** | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. | End-to-end billing acceptance tests pass. | Q1–Q4 |
-| **6** | Payments & returns | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes. | Ledger balances; return limits enforced; no duplicate settlement. | Q4, Q5, Q8 |
-| **7** | Reports & hardening | Dashboard KPIs, sales / purchase / stock / gross-margin / returns / collections / outstanding reports (server-side filters + export), audit log viewer, backup + restore scripts, offline test. | Acceptance tests (spec §14) and a restore test pass. | — |
-| **8** | Packaging & release | Ubuntu install script, Nginx + Gunicorn systemd units, firewall notes, update/rollback scripts, release manifest, user docs. | Clean-machine install and update verified. | Q6 |
+| **4b** | Catch-up (client list, §6) | Low-stock alert: reorder level per product, "Low stock" filter + dashboard tile + warning on scan. Excel (.xlsx) export on every existing list (products, suppliers, customers, purchases, bundles, stock summary, movements, adjustments, supplier ledger, supplier payments) using the list's current filters. Supplier payments allocated to purchase bills (bill-wise outstanding, oldest first by default) + supplier statement PDF. Units: product `unit` (PCS / BOX / KG …) per Q11. Responsive pass on scan, bundle, stock and count screens for phones on the shop Wi-Fi. | Tests for reorder level, export row counts = list totals, allocation never exceeds a bill; screens usable at 390 px width. | Q11 |
+| **5** | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. **Plus (§6):** bill types per Q10 (GST tax invoice / non-GST bill of supply or estimate, each with its own automatic number series); GST % per line from the product, changeable with permission; bill shows subtotal → discount → taxable value → CGST/SGST or IGST → round-off → total, with HSN-wise tax summary; line and bill discounts with limits by role; **PDF download and print** (A4 and 80 mm thermal); **WhatsApp share** per Q12; "edit old bill" done as *amend* (cancel + re-issue linked to the original, or credit note once dispatched), drafts freely editable; customer purchase history tab; low-stock warning while billing; units in billing (Q11). | End-to-end billing acceptance tests pass, incl. tax maths, PDF content and amend trail. | Q2, Q10–Q12 |
+| **6** | Payments, returns & cash | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes (with GST reversal). **Plus (§6):** udhaar/credit tracking with due dates and payment reminders (WhatsApp text); cash vs online by payment method kind; **expenses and other income** (categories, payment method, bill photo optional); **cash book / cash in hand**: opening cash, cash sales and receipts, cash expenses, cash supplier payments, bank deposits/withdrawals, daily close with counted cash and difference. | Ledgers and cash book balance; return limits enforced; no duplicate settlement; day close locks the day. | Q5, Q8, Q13 |
+| **7** | Reports & hardening | Dashboard KPIs, sales / purchase / stock / gross-margin / returns / collections / outstanding reports (server-side filters), audit log viewer, backup + restore scripts, offline test. **Plus (§6):** daily and monthly **profit & loss** (sales − returns − cost of goods sold − expenses + other income); **GST reports**: GSTR-1 (B2B, B2C, HSN summary, credit notes), GSTR-3B summary, purchase/ITC register, all exportable; low-stock and stock-ageing reports; customer and supplier outstanding with ageing; day book; **Excel export on every report**; **automatic backup** (scheduled `pg_dump` + copy to a second disk/USB/cloud per Q14, retention, failure alert on dashboard) and a tested restore; **crash recovery** requirements below. | Acceptance tests (spec §14), P&L and GST totals match the invoices, and a restore test pass. | Q14 |
+| **8** | Packaging & release | Ubuntu install script, Nginx + Gunicorn systemd units, firewall notes, update/rollback scripts, release manifest, user docs. **Plus (§6):** mobile access on the shop Wi-Fi (HTTPS on the LAN so phone cameras can scan QR codes; installable as an app/PWA); optional remote access per Q14; PostgreSQL durability settings, UPS/auto-start after power cut, documented recovery steps. | Clean-machine install, update, power-cut and restore drills verified. | Q6, Q14 |
 
 ---
 
@@ -98,6 +99,11 @@ Each phase: plan + files listed before starting → implement → tests → repo
 7. Is supplier payment / supplier ledger tracking needed in release 1?
 8. Is customer credit allowed without an advance payment? Who approves?
 9. Hindi UI, English UI, or both?
+10. "GST and non-GST bills": is the business GST-registered (regular or composition)? Non-GST bills from a registered business can only be a *bill of supply* (exempt goods / composition) or an *estimate* that is not a tax document — which is wanted? Separate number series?
+11. Units: are sarees ever sold by BOX or KG, or is "box" just our bundle? If KG/metre is needed, which products and do they need decimal stock?
+12. WhatsApp: is internet available at the counter? Option A: share the PDF from the phone/PC with WhatsApp (no cost, manual tap). Option B: WhatsApp Business API sends automatically (needs internet, a provider account and per-message fees).
+13. "Edit old bills": who may amend a bill, and up to how many days after issue? (A dispatched GST bill can't be silently changed; we amend with a cancellation/credit note trail.)
+14. Backup and access: where should the automatic backup be copied (second disk, USB, Google Drive)? Must the owner see the system from outside the shop (mobile data), or only on the shop Wi-Fi?
 
 ---
 
@@ -141,3 +147,56 @@ Phase 4 notes:
 - Reserved pieces can't be adjusted; release the reservation (cancel the invoice) first.
 - Counts are blind: the expected number is shown only after a bundle is counted. Uncounted bundles are never adjusted.
 - Next: Phase 5 (billing / POS and orders), which uses the reservation functions. Questions 2, 5, 8 and 9 in §4 are needed.
+
+---
+
+## 6. Client requirements (WhatsApp list) — traceability
+
+Checked against what is built (Phases 1–4), not only the spec. ✅ built · 🟡 partly built · ❌ not built yet · ⏭ belongs to a later phase.
+
+| Client requirement | Built so far | Status | Where it goes |
+|---|---|---|---|
+| GST and non-GST bills | Purchases: GST per line, CGST/SGST vs IGST by state, 0 % allowed. No sales bills yet. | ⏭ | Phase 5 (bill types, Q10) |
+| Automatic invoice number | Row-locked numbering per business (PUR-, SP-, B-, ADJ-, SC-); prefixes in settings. | ✅ (engine) | Phase 5 adds the invoice series |
+| Item name, code, qty, rate, total | Products (name, SKU, design, HSN), purchase lines with totals. | ✅ purchases / ⏭ sales | Phase 5 |
+| Discount option | Not on purchases or sales. | ⏭ | Phase 5 (line + bill discount, role limits) |
+| Select GST percentage | GST rate list on products; snapshot on purchase lines. | ✅ | Phase 5 reuses it on bill lines |
+| GST shown separately after subtotal | Purchase totals show CGST/SGST/IGST and round-off. No printed bill. | 🟡 | Phase 5 (bill layout + HSN summary) |
+| Download / print PDF bills | QR labels print; no bill PDF. | ⏭ | Phase 5 (A4 + thermal); Phase 4b supplier statement PDF |
+| View old bills | Purchase list/detail with filters. | ✅ purchases / ⏭ sales | Phase 5 |
+| Edit old bills | Posted purchases are locked (by design). | ⏭ different approach | Phase 5 amend trail (Q13) |
+| Share bills on WhatsApp | — | ❌ | Phase 5 (Q12); reminders in Phase 6 |
+| Stock updates automatically | Posting, split, adjustments, counts, reservations; reconcile check. | ✅ | Phase 5 hooks sales into it |
+| Low-stock alert | Stock summary has "out of stock" only; no reorder level. | ❌ **gap in done scope** | **Phase 4b** |
+| Product-wise purchase and selling rates | Per bundle and per piece, cost hidden from billing staff. | ✅ | — |
+| PCS, BOX, KG units | Pieces only (bundle ≈ box). | ❌ **gap in done scope** | **Phase 4b** (Q11), billing in Phase 5 |
+| Customer name and mobile | Customer master with phone, GSTIN, credit limit. | ✅ | — |
+| Customer purchase history | Needs sales. | ⏭ | Phase 5 |
+| Customer outstanding / payment history | Opening balance stored only. | ⏭ | Phase 6 |
+| Supplier details and purchase history | Supplier page, purchases filter by supplier. | ✅ | — |
+| Supplier payment and outstanding | Ledger, running balance, payments + reversal, returns as debit notes. Missing: bill-wise allocation, statement PDF. | 🟡 **gap in done scope** | **Phase 4b**; ageing report Phase 7 |
+| Daily income and expenses | — | ❌ | Phase 6 (expenses, other income) |
+| Cash vs online payment separation | Payment methods with a kind (cash / UPI / bank …) used by supplier payments. | ✅ | Phase 6/7 for sales collections |
+| Daily/monthly profit and loss | Stock value at cost only. | ❌ | Phase 7 |
+| Total sales and purchases | Purchases total on dashboard; no sales. | 🟡 | Phases 5 and 7 |
+| Udhaar / credit tracking | Credit limit field only. | ⏭ | Phase 6 |
+| Cash in hand | — | ❌ | Phase 6 (cash book, day close) |
+| Daily/monthly sales reports | — | ⏭ | Phase 7 |
+| Purchase and stock reports | Purchase list, stock summary, movements, reconcile (on screen). | 🟡 | Phase 7 (report pages + export) |
+| Profit/loss report | — | ❌ | Phase 7 |
+| GST report | — | ❌ | Phase 7 (GSTR-1, 3B, ITC register) |
+| Customer outstanding report | — | ⏭ | Phase 6/7 |
+| Login and password | Argon2id, rate limit, admin reset. | ✅ | — |
+| Admin/staff permissions | Roles + permissions, per-business scope, approvals. | ✅ | — |
+| Automatic backup | — | ⏭ | Phase 7 (Q14) |
+| Excel data export | — | ❌ **gap in done scope** | **Phase 4b** (lists), Phase 7 (reports) |
+| Mobile and computer access | Responsive layout, not tested on phones; LAN only; no camera scan. | 🟡 **gap in done scope** | **Phase 4b** (responsive), Phase 8 (HTTPS on LAN, PWA, remote per Q14) |
+| Data survives a software crash | Every money/stock change is one DB transaction; idempotency keys stop double posting; append-only ledgers; reconcile check. No backup/restore or recovery plan yet. | 🟡 | Phase 7 (backup, restore test) + Phase 8 (power-cut drill) |
+
+### Crash and data-loss requirements (added to Phases 7–8)
+
+- No lost committed work: PostgreSQL `fsync` and `synchronous_commit` stay on; every bill, payment and stock change is one transaction (already true).
+- Recovery point: automatic backup at least daily plus on shutdown, kept 30 days, with a second copy off the machine (Q14). Target: lose at most one day's data if the disk dies; nothing if only the app crashes.
+- Recovery time: restore script brings a new PC back within 1 hour; restore tested before go-live and every quarter.
+- After a power cut the database, API and web server start by themselves; the UI retries and idempotency prevents duplicates.
+- Dashboard shows the last successful backup and warns if it is older than 24 hours.
