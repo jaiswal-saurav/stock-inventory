@@ -107,7 +107,6 @@ target/
 node_modules/
 
 /static/public/
-/config.py
 /venv/
 /quasar_app/node_modules/
 .vscode/
@@ -119,4 +118,13 @@ node_modules/
 # local .env files
 .env.local*
 /package-lock.json
-config.py
+
+# Environment files (secrets)
+.env
+!.env.example
+
+# Local backups and OS files
+*.dump
+*.sql.gz
+.DS_Store
+.pytest_cache/

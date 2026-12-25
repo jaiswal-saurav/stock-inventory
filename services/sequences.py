@@ -1,0 +1,41 @@
+"""Gap-free, per-business document numbers (invoice, receipt, purchase, return).
+
+Takes a row lock (SELECT ... FOR UPDATE) so two cashiers can never get the same number.
+Call inside the same transaction that creates the document; the number is consumed
+only if that transaction commits.
+"""
+from models import BusinessSettings, DocumentSequence, db
+
+PREFIX_FIELDS = {
+    "invoice": "invoice_prefix",
+    "receipt": "receipt_prefix",
+    "purchase": "purchase_prefix",
+    "return": "return_prefix",
+}
+
+
+def next_number(business_id, doc_type):
+    if doc_type not in PREFIX_FIELDS:
+        raise ValueError(f"Unknown document type: {doc_type}")
+
+    seq = db.session.execute(
+        db.select(DocumentSequence)
+        .where(DocumentSequence.business_id == business_id, DocumentSequence.doc_type == doc_type)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if seq is None:
+        # First use: create the row, then lock it. A concurrent creator hits the unique
+        # constraint; the caller's transaction retries.
+        seq = DocumentSequence(business_id=business_id, doc_type=doc_type, next_value=1)
+        db.session.add(seq)
+        db.session.flush()
+
+    settings = db.session.execute(
+        db.select(BusinessSettings).where(BusinessSettings.business_id == business_id)
+    ).scalar_one()
+    prefix = getattr(settings, PREFIX_FIELDS[doc_type])
+
+    value = seq.next_value
+    seq.next_value = value + 1
+    db.session.flush()
+    return f"{prefix}{value:0{seq.padding}d}"
