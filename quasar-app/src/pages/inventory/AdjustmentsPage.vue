@@ -20,7 +20,7 @@
         <q-td :props="props">
           <router-link :to="{ name: 'bundle-detail', params: { id: props.row.bundle.id } }"
                        class="tw-font-mono tw-text-slate-900 hover:tw-text-brand-600 tw-no-underline">{{ props.row.bundle.code }}</router-link>
-          <div class="tw-text-xs si-muted tw-truncate tw-max-w-[200px]">{{ props.row.product.name }}</div>
+          <div class="tw-text-xs si-muted tw-truncate tw-max-w-[160px]">{{ props.row.product.name }}</div>
         </q-td>
       </template>
       <template #body-cell-action="props">
@@ -41,7 +41,7 @@
         </q-td>
       </template>
       <template #body-cell-reason="props">
-        <q-td :props="props" class="tw-max-w-[220px]">
+        <q-td :props="props" class="tw-max-w-[190px]">
           <div class="tw-truncate">{{ props.value }}</div>
           <div class="tw-text-xs si-muted">by {{ props.row.requested_by || '—' }}</div>
         </q-td>

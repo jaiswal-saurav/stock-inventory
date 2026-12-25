@@ -17,8 +17,10 @@ export default {
       return a.status === 'pending' && this.authStore.can('inventory.approve') && (a.requested_by_id !== me?.id || me?.is_owner)
     },
     isOwnRequest (a) { return a.requested_by_id === this.authStore.user?.id },
+    // Approvers can still cancel others' requests through the API, but Reject does that job on screen
+    // and records why, so the button is only offered on your own requests.
     canCancel (a) {
-      return a.status === 'pending' && (this.isOwnRequest(a) || this.authStore.can('inventory.approve'))
+      return a.status === 'pending' && this.isOwnRequest(a) && !this.canApprove(a)
     },
     async decide (a, verb, body = {}) {
       try {

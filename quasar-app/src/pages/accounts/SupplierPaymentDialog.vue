@@ -36,7 +36,7 @@
         </div>
         <div v-else class="tw-rounded-xl tw-ring-1 tw-ring-slate-200 tw-divide-y tw-divide-slate-100 tw-max-h-[260px] tw-overflow-y-auto">
           <div v-for="b in bills" :key="b.id" class="tw-flex tw-items-center tw-gap-3 tw-px-3 tw-py-2">
-            <q-checkbox v-if="mode === 'choose'" v-model="chosen[b.id]" dense @update:model-value="v => toggleBill(b, v)" />
+            <q-checkbox v-if="mode === 'choose'" :model-value="!!chosen[b.id]" dense @update:model-value="v => toggleBill(b, v)" />
             <div class="tw-flex-1 tw-min-w-0">
               <div class="tw-text-sm tw-font-medium tw-text-slate-800">
                 <span class="tw-font-mono">{{ b.number }}</span>
@@ -146,6 +146,7 @@ export default {
       }
     },
     toggleBill (bill, on) {
+      this.chosen[bill.id] = on
       if (!on) { this.amounts[bill.id] = ''; return }
       // Fill with what's owed, or what's left of the payment if that is less.
       const room = Math.max(0, this.amountPaise - this.chosenTotal)

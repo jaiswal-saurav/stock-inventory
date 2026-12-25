@@ -57,13 +57,13 @@
         </thead>
         <tbody>
           <tr class="tw-bg-slate-50">
-            <td>{{ formatDate(st.date_from) }}</td><td colspan="4"><b>Opening balance</b></td>
+            <td class="nowrap">{{ formatDate(st.date_from) }}</td><td colspan="4"><b>Balance brought forward</b></td>
             <td class="num"><b>{{ formatINR(st.opening_balance) }}</b></td>
           </tr>
           <tr v-for="(e, i) in st.entries" :key="i">
-            <td>{{ formatDate(e.entry_date) }}</td>
+            <td class="nowrap">{{ formatDate(e.entry_date) }}</td>
             <td>{{ e.narration || ENTRY[e.entry_type] || e.entry_type }}</td>
-            <td class="tw-font-mono">{{ e.reference_no || '' }}</td>
+            <td class="tw-font-mono nowrap">{{ e.reference_no || '' }}</td>
             <td class="num">{{ Number(e.credit) ? formatINR(e.credit) : '' }}</td>
             <td class="num">{{ Number(e.debit) ? formatINR(e.debit) : '' }}</td>
             <td class="num">{{ formatINR(e.balance) }}</td>
@@ -86,7 +86,7 @@
           <thead><tr><th>Bill</th><th>Your bill no.</th><th>Date</th><th class="num">Age (days)</th><th class="num">Bill amount</th><th class="num">Paid</th><th class="num">Outstanding</th></tr></thead>
           <tbody>
             <tr v-for="b in st.open_bills" :key="b.id">
-              <td class="tw-font-mono">{{ b.number }}</td><td>{{ b.supplier_invoice_no || '' }}</td><td>{{ formatDate(b.entry_date) }}</td>
+              <td class="tw-font-mono nowrap">{{ b.number }}</td><td>{{ b.supplier_invoice_no || '' }}</td><td class="nowrap">{{ formatDate(b.entry_date) }}</td>
               <td class="num">{{ b.age_days }}</td><td class="num">{{ formatINR(b.amount) }}</td><td class="num">{{ formatINR(b.paid) }}</td>
               <td class="num"><b>{{ formatINR(b.outstanding) }}</b></td>
             </tr>
@@ -181,6 +181,7 @@ export default {
 .si-print-table td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; vertical-align: top; }
 .si-print-table tfoot td { border-top: 1.5px solid #334155; border-bottom: none; }
 .si-print-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.si-print-table .nowrap { white-space: nowrap; }
 @media (max-width: 640px) { .si-sheet { padding: 12px; min-height: 0; overflow-x: auto; } }
 @media print {
   .si-no-print { display: none !important; }
