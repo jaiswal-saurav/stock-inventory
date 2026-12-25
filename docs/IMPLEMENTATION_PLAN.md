@@ -1,0 +1,84 @@
+# Wholesale Saree Management System — Implementation Plan
+
+Phase 0 deliverable (repository audit + phase plan), written 2026-12-25.
+Source of truth: *Trebots Wholesale Management — Claude Code Specification* (the "spec").
+
+---
+
+## 1. Repository audit (current state)
+
+| Area | What exists today | Gap against the spec |
+|---|---|---|
+| Source control | **Not a git repository.** `.gitignore` exists (ignores `config.py`, `venv/`, `node_modules/`). | Spec §11 needs a private GitHub repo, branches, PRs, semantic releases. |
+| Backend layout | Single `app.py` (login, logout, session check, user create, forgot-password OTP) + `config.py` + `models/__init__.py`. | Spec §7 needs an app factory, `api/v1/<module>` blueprints, `services/`, `policies/`, `schemas/`, `tests/`. |
+| Backend stack | Flask 3.1.3, SQLAlchemy 2.1.10, Flask-Migrate 4.1 / Alembic 1.20, psycopg2, Flask-Session on **Redis**, boto3 (SES email). Python 3.14. | Matches spec. Redis and SES are extra services: see decisions D2–D3. |
+| Database | Local Postgres `inventory`; tables `user`, `audit_log` made with `db.create_all()`. **No migrations folder.** | Needs Alembic migrations from the first table. Needs the `businesses`, `roles`, `permissions` model and `business_id` on every business table. |
+| Auth / RBAC | Cookie session. `User.privilege` is a text array; `requires_auth(privileges=[...])` decorator. Passwords hashed with PBKDF2-SHA512. `/api/create/` is **unauthenticated**. | Spec §4/§12: roles + permissions tables, business scoping, Argon2id/bcrypt, login rate limiting, `/api/v1/auth/*`. |
+| API shape | `/api/...`, ad-hoc `{ok, data, error}` JSON, always HTTP 200. | Spec §8: `/api/v1`, correct status codes, `{items, page, page_size, total}` lists, idempotency keys. |
+| Secrets | `SECRET_KEY` and DB URL hard-coded in `config.py` (git-ignored). | Spec §11: environment file outside repo. |
+| Frontend stack | Quasar 2.37, @quasar/app-vite 3.11, Vue 3.5, vue-router 5, Pinia 4, Tailwind 3 (`tw-` prefix), Axios. Fonts/icons bundled locally (offline-safe). | Matches spec. |
+| Frontend code | Login (with forgot-password dialog), MainLayout, IndexPage, 404. Route guard calls the backend on every navigation. **Components use `<script setup>` (Composition API).** | Spec §6.1: **Options API** for components; Pinia Options Stores; permission metadata on routes. |
+| Tests | **None** (backend or frontend). | Spec §14/§16: tests for every stock/financial rule; phases end only when tests pass. |
+
+**Conclusion:** what exists is a login skeleton. Nothing here conflicts with the spec in a way that loses work, but the backend must be reorganised (Phase 1) before any business module is added.
+
+---
+
+## 2. UI direction (applies to every phase)
+
+"SaaS look and feel", built once in Phase 1 and reused everywhere:
+
+- **Design tokens**: one colour palette, 3 elevation levels (card / raised / modal shadow), radius scale, spacing scale. Defined as Tailwind theme + Quasar brand variables so both libraries agree.
+- **App shell**: dark sidebar with grouped navigation by module, top bar with global search, business name and user menu, breadcrumb page header.
+- **Depth**: soft layered shadows on cards, raised hover state on clickable cards, subtle 3D tilt/gradient only on dashboard KPI tiles and empty states (not on data tables, where it hurts readability).
+- **`ServerTable` component** (one reusable component for every list screen):
+  - server-side pagination, sorting, search (debounced) and filters, sent as `?page=&page_size=&sort=&order=&q=&<filter>=`;
+  - reads `{items, page, page_size, total}` from the API;
+  - filter bar slot, column chooser, loading skeleton, empty state, row actions;
+  - URL query kept in sync so filtered views can be bookmarked and survive refresh.
+- **Backend list helper** (pairs with `ServerTable`): one function that applies business scope, whitelisted sort columns, search across named columns, typed filters and pagination, and returns the standard envelope. Every list endpoint uses it.
+- Other shared pieces: `PageHeader`, `StatCard`, `StatusBadge` (order / delivery / payment states), `MoneyText` (INR formatting), `ConfirmDialog`, form field wrappers with server-error display.
+
+---
+
+## 3. Phases
+
+Each phase: plan + files listed before starting → implement → tests → report. A phase is not done while critical tests fail.
+
+| # | Phase | Main deliverables | Exit condition | Blocked by |
+|---|---|---|---|---|
+| **0** | Repository audit | This document. | Architecture and gaps documented. | — |
+| **1** | Foundation | Config from environment file; `api/` modules under `/api/v1` beside `app.py`; Alembic baseline migration; models: businesses, business_settings, users, roles, permissions, user_roles, role_permissions, audit_logs, document_sequences; Argon2id hashing; login rate limit; `auth/login`, `auth/logout`, `auth/me`, `auth/refresh`; RBAC decorator with business scope; standard response/error envelope; list helper; `system/health`, `system/version`; pytest setup. Frontend: convert to Options API; Pinia Options stores (`auth`, `business`, `ui`); central Axios client (normalised errors, request id, idempotency key helper); routes with `meta.permission`; SaaS app shell + design tokens + `ServerTable` + shared components; Users & Roles screens as the first real `ServerTable` screens. | Login, permissions and migrations tested; Users list uses server-side pagination/search/filter end to end. | — (decided, see §4) |
+| **2** | Masters & purchasing | Product categories, products, suppliers, customers, payment methods (CRUD + server tables); purchase drafts with lines (bundle count, pieces/bundle, purchase & selling price per bundle); receive/post purchase creating bundles and stock movements. | Posting 5 × 10-piece bundles creates 5 bundles and 50 available pieces. | Shop Q1, Q7 |
+| **3** | Bundles & QR | Bundle list/detail, opaque QR token, QR label print + reprint log, revoke/replace QR, atomic bundle split with lineage, `GET /scan/{token}`. | QR lookup and split tests pass. | Q1 |
+| **4** | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
+| **5** | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. | End-to-end billing acceptance tests pass. | Q1–Q4 |
+| **6** | Payments & returns | Payments, allocations across invoices, receipts, customer ledger, credit limit; goods returns with inspection, approval, settlement (offset / credit / future invoice / refund), credit notes. | Ledger balances; return limits enforced; no duplicate settlement. | Q4, Q5, Q8 |
+| **7** | Reports & hardening | Dashboard KPIs, sales / purchase / stock / gross-margin / returns / collections / outstanding reports (server-side filters + export), audit log viewer, backup + restore scripts, offline test. | Acceptance tests (spec §14) and a restore test pass. | — |
+| **8** | Packaging & release | Ubuntu install script, Nginx + Gunicorn systemd units, firewall notes, update/rollback scripts, release manifest, user docs. | Clean-machine install and update verified. | Q6 |
+
+---
+
+## 4. Decisions needed
+
+### Phase 1 technical decisions (decided 2026-12-25)
+
+| # | Decision | Outcome |
+|---|---|---|
+| D1 | Backend layout | **Keep `app.py`** as the entry point. New code goes in packages beside it: `api/` (one module per area, imported at the end of `app.py`), `services/` (business rules), `models/`, `tests/`. Routes under `/api/v1`. |
+| D2 | Session storage | **Keep Redis** (cookie sessions via Flask-Session). Redis must be installed on the shop server. |
+| D3 | Password reset | **Admin reset only.** The emailed-code flow and AWS SES dependency are removed; the owner/admin resets staff passwords in the app (works offline). |
+| D4 | Source control | Private GitHub repo `jaiswal-saurav/stock-inventory`. Baseline committed on `main`; each phase is built on its own branch and merged by pull request. |
+| D5 | Dev database | Local `inventory` database is development-only; recreated from migrations plus a dev-only seed command. |
+
+### Before Phases 2–6 (business — ask the shop, spec §17)
+
+1. Are all sarees in a bundle the same design/value, or can a bundle be mixed?
+2. Can a full bundle be sold at a negotiated price different from the listed bundle price?
+3. When is stock deducted: at invoice confirmation or at dispatch/handover?
+4. Is GST invoicing required, and with which registration/tax setup?
+5. Can one payment settle several outstanding invoices for the same customer?
+6. How many computers, simultaneous users and printers (and which label printer model)?
+7. Is supplier payment / supplier ledger tracking needed in release 1?
+8. Is customer credit allowed without an advance payment? Who approves?
+9. Hindi UI, English UI, or both?
