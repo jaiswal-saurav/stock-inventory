@@ -34,6 +34,7 @@ It refuses to run when `APP_ENV=production`.
 cd quasar-app
 npm install
 npx quasar dev                  # http://localhost:9000, proxies /api to 127.0.0.1:5001
+# API_PROXY_TARGET=http://127.0.0.1:5055 npx quasar dev --port 9100   # point the UI at another backend
 npx quasar build                # production build in quasar-app/dist/spa
 ```
 

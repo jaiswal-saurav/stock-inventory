@@ -14,7 +14,7 @@ def _me_payload(user):
     data = serialize_user(user)
     data["permissions"] = user.permission_codes
     data["is_owner"] = user.is_owner
-    data["business"] = {"id": user.business.id, "name": user.business.name}
+    data["business"] = {"id": user.business.id, "name": user.business.name, "state_code": user.business.state_code}
     return data
 
 

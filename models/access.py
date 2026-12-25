@@ -26,6 +26,8 @@ class Business(BaseModel):
     address_line2 = db.Column(db.String(200))
     city = db.Column(db.String(100))
     state = db.Column(db.String(100))
+    # GST state code (01-38). Decides CGST+SGST (same state) vs IGST (different state).
+    state_code = db.Column(db.String(2))
     pincode = db.Column(db.String(10))
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 

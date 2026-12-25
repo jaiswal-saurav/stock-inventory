@@ -82,3 +82,17 @@ def shop(app):
 def owner_client(client, shop):
     assert login(client, "owner@a.test").status_code == 200
     return client
+
+
+def set_business_state(app, business_id, state_code="24"):
+    with app.app_context():
+        from models import Business
+        db.session.get(Business, business_id).state_code = state_code
+        db.session.commit()
+
+
+@pytest.fixture
+def gst_shop(app, shop):
+    """Shop A registered in Gujarat (state code 24)."""
+    set_business_state(app, shop["business_id"], "24")
+    return shop

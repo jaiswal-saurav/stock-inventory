@@ -15,20 +15,45 @@
         <template #prepend><q-icon name="search" size="20px" class="tw-text-slate-400" /></template>
       </q-input>
 
-      <q-select
-        v-for="f in filters"
-        :key="f.name"
-        v-model="filterValues[f.name]"
-        class="si-field tw-min-w-[150px]"
-        outlined
-        dense
-        clearable
-        emit-value
-        map-options
-        :options="f.options"
-        :label="f.label"
-        @update:model-value="onFilter"
-      />
+      <template v-for="f in filters" :key="f.name">
+        <RemoteSelect
+          v-if="f.type === 'remote'"
+          v-model="filterValues[f.name]"
+          class="tw-min-w-[200px]"
+          :endpoint="f.endpoint"
+          :option-label="f.optionLabel || 'name'"
+          :params="f.params || {}"
+          :label="f.label"
+          clearable
+          hide-bottom-space
+          @update:model-value="onFilter"
+        />
+        <q-input
+          v-else-if="f.type === 'date'"
+          v-model="filterValues[f.name]"
+          class="si-field tw-w-[160px]"
+          outlined
+          dense
+          clearable
+          type="date"
+          :label="f.label"
+          stack-label
+          @update:model-value="onFilter"
+        />
+        <q-select
+          v-else
+          v-model="filterValues[f.name]"
+          class="si-field tw-min-w-[150px]"
+          outlined
+          dense
+          clearable
+          emit-value
+          map-options
+          :options="f.options"
+          :label="f.label"
+          @update:model-value="onFilter"
+        />
+      </template>
 
       <q-btn
         v-if="activeFilterCount"
@@ -104,17 +129,23 @@
  * Exposes refresh() via a template ref.
  */
 import { api, notifyError } from '@/boot/axios'
+import RemoteSelect from '@/components/RemoteSelect.vue'
 
 const OWN_SLOTS = ['toolbar-actions']
 
 export default {
   name: 'ServerTable',
+  components: { RemoteSelect },
 
   props: {
     endpoint: { type: String, required: true },
     columns: { type: Array, required: true },
     rowKey: { type: String, default: 'id' },
-    filters: { type: Array, default: () => [] }, // [{ name, label, options: [{label, value}] }]
+    // [{ name, label, options: [{label, value}] }]  select (static options)
+    // [{ name, label, type: 'date' }]               date (YYYY-MM-DD)
+    // [{ name, label, type: 'remote', endpoint, optionLabel?, params? }]  server-searched record
+    filters: { type: Array, default: () => [] },
+    baseParams: { type: Object, default: () => ({}) }, // always sent (not shown, not in URL)
     searchPlaceholder: { type: String, default: 'Search…' },
     defaultSort: { type: String, default: null },
     defaultDescending: { type: Boolean, default: false },
@@ -185,7 +216,12 @@ export default {
       if (q.sort) this.pagination.sortBy = String(q.sort)
       if (q.order) this.pagination.descending = q.order === 'desc'
       this.filters.forEach(f => {
-        if (q[f.name] !== undefined) {
+        if (q[f.name] === undefined) return
+        if (f.type === 'remote') {
+          this.filterValues[f.name] = /^\d+$/.test(String(q[f.name])) ? Number(q[f.name]) : null
+        } else if (f.type === 'date') {
+          this.filterValues[f.name] = /^\d{4}-\d{2}-\d{2}$/.test(String(q[f.name])) ? String(q[f.name]) : null
+        } else {
           const match = f.options.find(o => String(o.value) === String(q[f.name]))
           this.filterValues[f.name] = match ? match.value : null
         }
@@ -229,7 +265,9 @@ export default {
       this.loading = true
       this.error = null
       try {
-        const { data } = await api.get(this.endpoint, { params, signal: this.controller.signal })
+        const { data } = await api.get(this.endpoint, {
+          params: { ...this.baseParams, ...params }, signal: this.controller.signal
+        })
         if (seq !== this.requestSeq) return
         this.rows = data.items
         this.pagination.rowsNumber = data.total

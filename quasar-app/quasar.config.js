@@ -87,7 +87,8 @@ export default defineConfig((ctx) => {
       open: true,
       proxy: {
         '/api': {
-          target: 'http://127.0.0.1:5001',
+          // Override with API_PROXY_TARGET to point the dev UI at another backend (e.g. an e2e server).
+          target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:5001',
           changeOrigin: true,
         },
       }

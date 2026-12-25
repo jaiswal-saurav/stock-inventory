@@ -1,5 +1,5 @@
 """Business (tenant) creation and settings."""
-from models import Business, BusinessSettings, Role, User, db
+from models import DEFAULT_PAYMENT_METHODS, Business, BusinessSettings, PaymentMethod, Role, User, db
 from utils.http import Conflict
 
 from . import audit
@@ -7,13 +7,13 @@ from .passwords import hash_password
 from .permissions import DEFAULT_ROLES, permissions_by_code, sync_permissions
 
 BUSINESS_FIELDS = ("name", "legal_name", "phone", "email", "gstin", "address_line1", "address_line2",
-                   "city", "state", "pincode")
+                   "city", "state", "state_code", "pincode")
 SETTINGS_FIELDS = ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix",
                    "return_prefix", "default_invoice_due_days")
 
 
 def create_business(*, name, owner_email, owner_password, owner_first_name, owner_last_name=None, **business_fields):
-    """Create a business with its settings, the default roles and an Owner user. Caller commits."""
+    """Create a business with its settings, default roles, payment methods and an Owner user. Caller commits."""
     if db.session.execute(db.select(User.id).where(User.email == owner_email)).first():
         raise Conflict("A user with this email already exists.", {"owner_email": "already_exists"})
 
@@ -30,6 +30,9 @@ def create_business(*, name, owner_email, owner_password, owner_first_name, owne
         role.permissions = permissions_by_code(spec["permissions"])
         db.session.add(role)
         roles[spec["system_key"]] = role
+
+    for order, (method_name, kind) in enumerate(DEFAULT_PAYMENT_METHODS):
+        db.session.add(PaymentMethod(business_id=business.id, name=method_name, kind=kind, sort_order=order))
 
     owner = User(business_id=business.id, email=owner_email, first_name=owner_first_name,
                  last_name=owner_last_name, password_hash=hash_password(owner_password), is_active=True)

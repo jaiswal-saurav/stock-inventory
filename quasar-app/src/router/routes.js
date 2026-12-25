@@ -15,6 +15,76 @@ const routes = [
         component: () => import('@/pages/DashboardPage.vue'),
         meta: { title: 'Dashboard', permission: 'dashboard.view' }
       },
+      // --- Purchasing ---------------------------------------------------------------
+      {
+        path: 'purchases',
+        name: 'purchases',
+        component: () => import('@/pages/purchases/PurchasesPage.vue'),
+        meta: { title: 'Purchases', section: 'Purchasing', permission: 'purchases.view' }
+      },
+      {
+        path: 'purchases/new',
+        name: 'purchase-new',
+        component: () => import('@/pages/purchases/PurchaseEditorPage.vue'),
+        meta: { title: 'New purchase', section: 'Purchasing', permission: 'purchases.manage' }
+      },
+      {
+        path: 'purchases/:id(\\d+)',
+        name: 'purchase-detail',
+        component: () => import('@/pages/purchases/PurchaseEditorPage.vue'),
+        meta: { title: 'Purchase', section: 'Purchasing', permission: 'purchases.view' }
+      },
+      {
+        path: 'suppliers',
+        name: 'suppliers',
+        component: () => import('@/pages/partners/SuppliersPage.vue'),
+        meta: { title: 'Suppliers', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
+      },
+      {
+        path: 'suppliers/:id(\\d+)',
+        name: 'supplier-detail',
+        component: () => import('@/pages/partners/SupplierDetailPage.vue'),
+        meta: { title: 'Supplier', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
+      },
+      {
+        path: 'supplier-payments',
+        name: 'supplier-payments',
+        component: () => import('@/pages/accounts/SupplierPaymentsPage.vue'),
+        meta: { title: 'Supplier payments', section: 'Purchasing', permission: 'supplier_ledger.view' }
+      },
+      // --- Stock --------------------------------------------------------------------
+      {
+        path: 'products',
+        name: 'products',
+        component: () => import('@/pages/catalog/ProductsPage.vue'),
+        meta: { title: 'Products', section: 'Stock', permission: 'products.view' }
+      },
+      {
+        path: 'categories',
+        name: 'categories',
+        component: () => import('@/pages/catalog/CategoriesPage.vue'),
+        meta: { title: 'Categories', section: 'Stock', permission: 'products.view' }
+      },
+      {
+        path: 'bundles',
+        name: 'bundles',
+        component: () => import('@/pages/inventory/BundlesPage.vue'),
+        meta: { title: 'Bundles', section: 'Stock', permission: 'bundles.view' }
+      },
+      // --- Sales --------------------------------------------------------------------
+      {
+        path: 'customers',
+        name: 'customers',
+        component: () => import('@/pages/partners/CustomersPage.vue'),
+        meta: { title: 'Customers', section: 'Sales', permission: 'customers.view' }
+      },
+      // --- Administration -----------------------------------------------------------
+      {
+        path: 'settings/payment-methods',
+        name: 'payment-methods',
+        component: () => import('@/pages/settings/PaymentMethodsPage.vue'),
+        meta: { title: 'Payment methods', section: 'Administration', permission: 'business.settings.view' }
+      },
       {
         path: 'users',
         name: 'users',

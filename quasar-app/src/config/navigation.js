@@ -1,5 +1,5 @@
 /**
- * Sidebar navigation. Items are shown only when the user has the permission.
+ * Sidebar navigation. Items are shown only when the user has the permission (any of).
  * New modules add their entries here as each phase lands.
  */
 export const NAV_GROUPS = [
@@ -10,18 +10,40 @@ export const NAV_GROUPS = [
     ]
   },
   {
+    label: 'Purchasing',
+    items: [
+      { label: 'Purchases', icon: 'local_shipping', to: { name: 'purchases' }, permission: 'purchases.view' },
+      { label: 'Suppliers', icon: 'factory', to: { name: 'suppliers' }, permission: ['suppliers.view', 'supplier_ledger.view'] },
+      { label: 'Supplier payments', icon: 'payments', to: { name: 'supplier-payments' }, permission: 'supplier_ledger.view' }
+    ]
+  },
+  {
+    label: 'Stock',
+    items: [
+      { label: 'Products', icon: 'checkroom', to: { name: 'products' }, permission: 'products.view' },
+      { label: 'Categories', icon: 'category', to: { name: 'categories' }, permission: 'products.view' },
+      { label: 'Bundles', icon: 'inventory_2', to: { name: 'bundles' }, permission: 'bundles.view' }
+    ]
+  },
+  {
+    label: 'Sales',
+    items: [
+      { label: 'Customers', icon: 'storefront', to: { name: 'customers' }, permission: 'customers.view' }
+    ]
+  },
+  {
     label: 'Administration',
     items: [
       { label: 'Users', icon: 'group', to: { name: 'users' }, permission: 'users.view' },
       { label: 'Roles & permissions', icon: 'admin_panel_settings', to: { name: 'roles' }, permission: 'roles.view' },
-      { label: 'Business settings', icon: 'storefront', to: { name: 'business-settings' }, permission: 'business.settings.view' }
+      { label: 'Business settings', icon: 'tune', to: { name: 'business-settings' }, permission: 'business.settings.view' },
+      { label: 'Payment methods', icon: 'account_balance_wallet', to: { name: 'payment-methods' }, permission: 'business.settings.view' }
     ]
   }
 ]
 
 /** Modules coming in later phases (shown on the dashboard roadmap). */
 export const UPCOMING_MODULES = [
-  { phase: 2, label: 'Products, suppliers & purchases', icon: 'local_shipping' },
   { phase: 3, label: 'Bundles & QR labels', icon: 'qr_code_2' },
   { phase: 4, label: 'Inventory & stock movements', icon: 'inventory_2' },
   { phase: 5, label: 'Billing (POS) & orders', icon: 'point_of_sale' },

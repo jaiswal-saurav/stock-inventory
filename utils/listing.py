@@ -42,7 +42,8 @@ def parse_bool(raw, name):
     raise ValidationError(f"'{name}' must be true or false", {name: "invalid"})
 
 
-def paginate(stmt, *, sortable, default_sort, searchable=(), filters=None, serialize=lambda row: row):
+def paginate(stmt, *, sortable, default_sort, searchable=(), filters=None, serialize=lambda row: row,
+             tiebreak=None, rows=False):
     """Apply search/filters/sort/pagination to a SELECT and return the list envelope.
 
     stmt        a SQLAlchemy select() already scoped to the current business
@@ -51,6 +52,8 @@ def paginate(stmt, *, sortable, default_sort, searchable=(), filters=None, seria
     searchable  columns matched (case-insensitive, contains) against ?q=
     filters     {"param": fn(stmt, raw_value) -> stmt}
     serialize   fn(model) -> dict
+    tiebreak    column for a stable order (default: the selected entity's id)
+    rows        pass whole result rows to serialize instead of the first entity
     """
     cfg = current_app.config
     page = _int_arg("page", 1)
@@ -79,8 +82,11 @@ def paginate(stmt, *, sortable, default_sort, searchable=(), filters=None, seria
     column = sortable[sort_key]
     ordering = column.desc().nullslast() if order == "desc" else column.asc().nullsfirst()
     # Tie-break on primary key so pages are stable.
-    entity = stmt.column_descriptions[0]["entity"]
-    stmt = stmt.order_by(ordering, entity.id.asc()).limit(page_size).offset((page - 1) * page_size)
+    if tiebreak is None:
+        tiebreak = stmt.column_descriptions[0]["entity"].id
+    tie_order = tiebreak.desc() if order == "desc" else tiebreak.asc()
+    stmt = stmt.order_by(ordering, tie_order).limit(page_size).offset((page - 1) * page_size)
 
-    rows = db.session.execute(stmt).scalars().unique().all()
-    return {"items": [serialize(row) for row in rows], "page": page, "page_size": page_size, "total": total}
+    result = db.session.execute(stmt)
+    items = result.all() if rows else result.scalars().unique().all()
+    return {"items": [serialize(item) for item in items], "page": page, "page_size": page_size, "total": total}

@@ -31,7 +31,11 @@
               outlined
               dense
               :label="f.label"
-              :options="f.options"
+              :hint="f.hint"
+              :emit-value="f.options === 'states'"
+              :map-options="f.options === 'states'"
+              :clearable="f.options === 'states' && canManage"
+              :options="f.options === 'states' ? lookupsStore.stateOptions : f.options"
               :readonly="!canManage"
               :class="f.wide ? 'sm:tw-col-span-2' : ''"
               :error="!!errors[f.key]"
@@ -66,6 +70,7 @@
 import { mapStores } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { useBusinessStore } from '@/stores/business'
+import { useLookupsStore } from '@/stores/lookups'
 import { notifyError } from '@/boot/axios'
 import PageHeader from '@/components/PageHeader.vue'
 
@@ -99,7 +104,7 @@ export default {
             { key: 'address_line1', label: 'Address line 1', wide: true },
             { key: 'address_line2', label: 'Address line 2' },
             { key: 'city', label: 'City' },
-            { key: 'state', label: 'State' },
+            { key: 'state_code', label: 'State (GST)', options: 'states', hint: 'Decides CGST+SGST vs IGST on purchases and invoices' },
             { key: 'pincode', label: 'PIN code' }
           ]
         },
@@ -125,7 +130,7 @@ export default {
   },
 
   computed: {
-    ...mapStores(useAuthStore, useBusinessStore),
+    ...mapStores(useAuthStore, useBusinessStore, useLookupsStore),
     canManage () { return this.authStore.can('business.settings.manage') },
     dirty () { return JSON.stringify(this.form) !== this.original },
     prefixPreview () {
@@ -135,6 +140,7 @@ export default {
   },
 
   async created () {
+    this.lookupsStore.fetchStates().catch(notifyError)
     try {
       this.setForm(await this.businessStore.fetchSettings())
     } catch (err) {
@@ -146,7 +152,7 @@ export default {
 
   methods: {
     setForm (settings) {
-      const { id: _id, ...rest } = settings
+      const { id: _id, state: _state, ...rest } = settings
       Object.keys(rest).forEach(k => { if (rest[k] === null) rest[k] = '' })
       this.form = rest
       this.original = JSON.stringify(rest)
@@ -159,7 +165,10 @@ export default {
       try {
         const saved = await this.businessStore.saveSettings(payload)
         this.setForm(saved)
-        if (this.authStore.user) this.authStore.user.business.name = saved.name
+        if (this.authStore.user) {
+          this.authStore.user.business.name = saved.name
+          this.authStore.user.business.state_code = saved.state_code
+        }
         this.$q.notify({ type: 'positive', message: 'Settings saved' })
       } catch (err) {
         if (err.status === 400) this.errors = err.details

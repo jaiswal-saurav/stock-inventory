@@ -35,3 +35,21 @@ class DocumentSequence(BusinessScopedMixin, db.Model):
     doc_type = db.Column(db.String(30), nullable=False)
     next_value = db.Column(db.Integer, nullable=False, default=1)
     padding = db.Column(db.Integer, nullable=False, default=5)
+
+
+class IdempotencyKey(BusinessScopedMixin, db.Model):
+    """Stores the response to a request sent with an Idempotency-Key header, so a retried
+    request (double click, network retry) returns the first result instead of acting twice."""
+
+    __tablename__ = "idempotency_keys"
+    __table_args__ = (db.UniqueConstraint("business_id", "key", name="uq_idempotency_keys_business_id_key"),)
+
+    id = db.Column(db.BigInteger, primary_key=True)
+    business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    key = db.Column(db.String(100), nullable=False)
+    endpoint = db.Column(db.String(200), nullable=False)
+    request_hash = db.Column(db.String(64), nullable=False)
+    status_code = db.Column(db.Integer, nullable=False)
+    response = db.Column(JSONB, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, index=True)

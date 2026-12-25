@@ -3,17 +3,8 @@
     <PageHeader :title="greeting" :subtitle="subtitle" />
 
     <!-- KPI tiles -->
-    <div v-if="authStore.can('users.view')" class="tw-grid tw-gap-5 sm:tw-grid-cols-2 xl:tw-grid-cols-4">
-      <StatCard label="Team members" :value="stats.total" :loading="loading" icon="group"
-                hint="All user accounts" :to="{ name: 'users' }" />
-      <StatCard label="Active" :value="stats.active" :loading="loading" icon="verified_user"
-                color="#12b76a" shade="#027a48" hint="Can sign in"
-                :to="{ name: 'users', query: { is_active: 'true' } }" />
-      <StatCard label="Deactivated" :value="stats.inactive" :loading="loading" icon="person_off"
-                color="#f79009" shade="#b54708" hint="Blocked from signing in"
-                :to="{ name: 'users', query: { is_active: 'false' } }" />
-      <StatCard label="Roles" :value="stats.roles" :loading="loading" icon="admin_panel_settings"
-                color="#7c3aed" shade="#5b21b6" hint="Built-in and custom" :to="{ name: 'roles' }" />
+    <div v-if="tiles.length" class="tw-grid tw-gap-5 sm:tw-grid-cols-2 xl:tw-grid-cols-4">
+      <StatCard v-for="t in tiles" :key="t.label" v-bind="t" :loading="loading" />
     </div>
 
     <div class="tw-grid tw-gap-5 lg:tw-grid-cols-3 tw-mt-6">
@@ -24,16 +15,17 @@
             <div class="si-section-title">Rollout plan</div>
             <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
           </div>
-          <StatusBadge label="Phase 1 live" tone="success" />
+          <StatusBadge label="Phase 2 live" tone="success" />
         </div>
         <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
-          <div class="tw-flex tw-items-center tw-gap-3 tw-p-3 tw-rounded-xl tw-bg-emerald-50/60 tw-ring-1 tw-ring-emerald-600/10">
+          <div v-for="m in live" :key="m.phase"
+               class="tw-flex tw-items-center tw-gap-3 tw-p-3 tw-rounded-xl tw-bg-emerald-50/60 tw-ring-1 tw-ring-emerald-600/10">
             <div class="tw-h-9 tw-w-9 tw-rounded-lg tw-bg-emerald-500 tw-text-white tw-flex tw-items-center tw-justify-center tw-shadow-bevel">
               <q-icon name="check" size="20px" />
             </div>
             <div class="tw-min-w-0">
-              <div class="tw-text-sm tw-font-medium tw-text-slate-800">Users, roles & settings</div>
-              <div class="tw-text-xs tw-text-emerald-700">Phase 1 · Live</div>
+              <div class="tw-text-sm tw-font-medium tw-text-slate-800">{{ m.label }}</div>
+              <div class="tw-text-xs tw-text-emerald-700">Phase {{ m.phase }} · Live</div>
             </div>
           </div>
           <div v-for="m in upcoming" :key="m.phase"
@@ -73,6 +65,7 @@ import { mapStores } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { api, notifyError } from '@/boot/axios'
 import { UPCOMING_MODULES } from '@/config/navigation'
+import { formatINR } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import StatCard from '@/components/StatCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -84,8 +77,12 @@ export default {
   data () {
     return {
       loading: false,
-      stats: { total: '—', active: '—', inactive: '—', roles: '—' },
-      upcoming: UPCOMING_MODULES
+      summary: {},
+      upcoming: UPCOMING_MODULES,
+      live: [
+        { phase: 1, label: 'Users, roles & settings' },
+        { phase: 2, label: 'Products, suppliers & purchases' }
+      ]
     }
   },
 
@@ -100,9 +97,29 @@ export default {
     subtitle () {
       return this.authStore.business ? `Here's what's happening at ${this.authStore.business.name}.` : ''
     },
+    tiles () {
+      const s = this.summary
+      const can = (...c) => this.authStore.can(...c)
+      const num = v => (v === undefined ? '—' : Number(v).toLocaleString('en-IN'))
+      return [
+        can('products.view', 'bundles.view') && { label: 'Pieces in stock', value: num(s.stock?.pieces), icon: 'inventory_2',
+          hint: `${num(s.stock?.bundles)} bundles`, to: can('bundles.view') ? { name: 'bundles', query: { status: 'available' } } : null },
+        can('products.view') && { label: 'Active products', value: num(s.stock?.products), icon: 'checkroom',
+          color: '#7c3aed', shade: '#5b21b6', hint: 'Designs you buy and sell', to: { name: 'products' } },
+        can('purchases.view') && { label: 'Draft purchases', value: num(s.purchases?.drafts), icon: 'pending_actions',
+          color: '#f79009', shade: '#b54708', hint: `${num(s.purchases?.posted)} posted`, to: { name: 'purchases', query: { status: 'draft' } } },
+        can('supplier_ledger.view') && { label: 'Owed to suppliers', value: s.payable === undefined ? '—' : formatINR(s.payable),
+          icon: 'account_balance', color: '#e11d48', shade: '#9f1239', hint: 'Total payable', to: { name: 'suppliers', query: { has_balance: 'true', sort: 'balance', order: 'desc' } } },
+        !can('supplier_ledger.view') && can('users.view') && { label: 'Active team members', value: num(s.users?.active), icon: 'group',
+          color: '#12b76a', shade: '#027a48', hint: 'Can sign in', to: { name: 'users' } }
+      ].filter(Boolean)
+    },
     quickActions () {
       const can = (...c) => this.authStore.can(...c)
       return [
+        can('purchases.manage') && { label: 'Enter a supplier bill', icon: 'local_shipping', to: { name: 'purchase-new' } },
+        can('supplier_payments.create') && { label: 'Record a supplier payment', icon: 'payments', to: { name: 'supplier-payments' } },
+        can('products.manage') && { label: 'Manage products', icon: 'checkroom', to: { name: 'products' } },
         can('users.manage') && { label: 'Add a team member', icon: 'person_add', to: { name: 'users', query: { new: '1' } } },
         can('roles.view') && { label: 'Review roles & permissions', icon: 'admin_panel_settings', to: { name: 'roles' } },
         can('business.settings.view') && { label: 'Business profile & numbering', icon: 'storefront', to: { name: 'business-settings' } }
@@ -111,15 +128,15 @@ export default {
   },
 
   mounted () {
-    if (this.authStore.can('users.view')) this.loadStats()
+    this.loadStats()
   },
 
   methods: {
     async loadStats () {
       this.loading = true
       try {
-        const { data } = await api.get('/users/stats')
-        this.stats = data.data
+        const { data } = await api.get('/dashboard/summary')
+        this.summary = data.data
       } catch (err) {
         notifyError(err)
       } finally {

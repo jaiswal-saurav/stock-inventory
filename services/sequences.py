@@ -1,4 +1,4 @@
-"""Gap-free, per-business document numbers (invoice, receipt, purchase, return).
+"""Gap-free, per-business document numbers (invoice, receipt, purchase, return) and record codes.
 
 Takes a row lock (SELECT ... FOR UPDATE) so two cashiers can never get the same number.
 Call inside the same transaction that creates the document; the number is consumed
@@ -12,10 +12,18 @@ PREFIX_FIELDS = {
     "purchase": "purchase_prefix",
     "return": "return_prefix",
 }
+# Codes for master records and internal documents use fixed prefixes.
+FIXED_PREFIXES = {
+    "product": "P-",
+    "supplier": "S-",
+    "customer": "C-",
+    "bundle": "B-",
+    "supplier_payment": "SP-",
+}
 
 
 def next_number(business_id, doc_type):
-    if doc_type not in PREFIX_FIELDS:
+    if doc_type not in PREFIX_FIELDS and doc_type not in FIXED_PREFIXES:
         raise ValueError(f"Unknown document type: {doc_type}")
 
     seq = db.session.execute(
@@ -30,10 +38,13 @@ def next_number(business_id, doc_type):
         db.session.add(seq)
         db.session.flush()
 
-    settings = db.session.execute(
-        db.select(BusinessSettings).where(BusinessSettings.business_id == business_id)
-    ).scalar_one()
-    prefix = getattr(settings, PREFIX_FIELDS[doc_type])
+    if doc_type in FIXED_PREFIXES:
+        prefix = FIXED_PREFIXES[doc_type]
+    else:
+        settings = db.session.execute(
+            db.select(BusinessSettings).where(BusinessSettings.business_id == business_id)
+        ).scalar_one()
+        prefix = getattr(settings, PREFIX_FIELDS[doc_type])
 
     value = seq.next_value
     seq.next_value = value + 1

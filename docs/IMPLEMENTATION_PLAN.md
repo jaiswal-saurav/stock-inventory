@@ -49,7 +49,7 @@ Each phase: plan + files listed before starting → implement → tests → repo
 |---|---|---|---|---|
 | **0** | Repository audit | This document. | Architecture and gaps documented. | — |
 | **1** ✅ | Foundation | Config from environment file; `api/` modules under `/api/v1` beside `app.py`; Alembic baseline migration; models: businesses, business_settings, users, roles, permissions, user_roles, role_permissions, audit_logs, document_sequences; Argon2id hashing; login rate limit; `auth/login`, `auth/logout`, `auth/me`, `auth/refresh`; RBAC decorator with business scope; standard response/error envelope; list helper; `system/health`, `system/version`; pytest setup. Frontend: convert to Options API; Pinia Options stores (`auth`, `business`, `ui`); central Axios client (normalised errors, request id, idempotency key helper); routes with `meta.permission`; SaaS app shell + design tokens + `ServerTable` + shared components; Users & Roles screens as the first real `ServerTable` screens. | Login, permissions and migrations tested; Users list uses server-side pagination/search/filter end to end. | — (decided, see §4) |
-| **2** | Masters & purchasing | Product categories, products, suppliers, customers, payment methods (CRUD + server tables); purchase drafts with lines (bundle count, pieces/bundle, purchase & selling price per bundle); receive/post purchase creating bundles and stock movements. | Posting 5 × 10-piece bundles creates 5 bundles and 50 available pieces. | Shop Q1, Q7 |
+| **2** ✅ | Masters & purchasing | Product categories, products, suppliers, customers, payment methods (CRUD + server tables); purchase drafts with lines (bundle count, pieces/bundle, purchase & selling price per bundle); receive/post purchase creating bundles and stock movements. | Posting 5 × 10-piece bundles creates 5 bundles and 50 available pieces. | — (decided, see §4) |
 | **3** | Bundles & QR | Bundle list/detail, opaque QR token, QR label print + reprint log, revoke/replace QR, atomic bundle split with lineage, `GET /scan/{token}`. | QR lookup and split tests pass. | Q1 |
 | **4** | Inventory | Immutable `stock_movements`, reservations, adjustments with reason + approval, stock summary, row locking / conditional updates, no negative stock. | Movement ledger reconciles; concurrency test passes. | Q3 |
 | **5** | Billing & orders | POS screen (large scan input, keyboard flow), invoice draft → confirm (reserve) → dispatch (sale movement) → cancel; proportional piece rate + authorised override; orders with separate order / delivery / payment status and history. | End-to-end billing acceptance tests pass. | Q1–Q4 |
@@ -71,7 +71,16 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | D4 | Source control | Private GitHub repo `jaiswal-saurav/stock-inventory`. Baseline committed on `main`; each phase is built on its own branch and merged by pull request. |
 | D5 | Dev database | Local `inventory` database is development-only; recreated from migrations plus a dev-only seed command. |
 
-### Before Phases 2–6 (business — ask the shop, spec §17)
+### Business decisions (decided 2026-12-25)
+
+| # | Question | Outcome |
+|---|---|---|
+| Q1 | Mixed bundles? | **Same design.** One bundle = one product with N identical pieces. |
+| Q4 | GST? | **Yes, GST invoices.** Products carry HSN + GST rate; businesses, suppliers and customers carry a GST state. Same state → CGST + SGST, other state → IGST. |
+| Q7 | Supplier ledger in release 1? | **Yes.** Supplier ledger, balances and supplier payments (with reversal) are in Phase 2. |
+| P2 | When does purchased stock become available? | **On posting.** Draft → Posted; posting creates the bundles and stock in one transaction. |
+
+### Before Phases 3–6 (business — ask the shop, spec §17)
 
 1. Are all sarees in a bundle the same design/value, or can a bundle be mixed?
 2. Can a full bundle be sold at a negotiated price different from the listed bundle price?
@@ -96,4 +105,15 @@ Phase 1 notes:
 - Quasar CLI disables Vue's Options API by default; `build.vueOptionsAPI: true` is set in `quasar.config.js`.
 - Tailwind preflight is disabled so it doesn't fight Quasar's base styles.
 - Dev database is `stock_inventory` (the earlier `inventory` database is untouched and no longer used).
-- Next: Phase 2 needs the shop's answers to questions 1 and 7 in §4.
+
+| 2 | Done 2026-12-25 (branch `phase-2-masters-purchasing`) | 65 backend tests pass (30 new), incl. the exit test "5 × 10-piece bundles → 5 bundles, 50 pieces", GST CGST/SGST/IGST and round-off, duplicate supplier bills, idempotent and concurrent posting (3 threads → stock created once), append-only ledger triggers, running supplier balance across pages, per-business isolation and role checks; migration downgrade/upgrade verified; production frontend build passes; browser walk-through on a throwaway database: category → product → supplier (GSTIN → state) → purchase draft → post → 5 bundles / 50 pieces → supplier ledger ₹15,250 → payment → reversal → dashboard |
+
+Phase 2 notes:
+- Delivered: categories, products (live stock), suppliers (balance, ledger, payments), customers (credit limit), payment
+  methods, purchases (draft → posted), bundles list, dashboard KPIs.
+- New permissions `supplier_ledger.view`, `supplier_payments.create`, `supplier_payments.reverse`. The migration grants them
+  to the built-in Owner, Manager (view only) and Accounts roles of existing businesses; no other role is changed.
+- Bundles already get an opaque QR token at posting; printing/scanning/splitting is Phase 3.
+- Customer opening balances are stored now and posted to the customer ledger in Phase 6.
+- Set your business's GST state in Business settings before posting taxed purchases.
+- Next: Phase 3 (bundles & QR). Questions 2, 3, 5, 6, 8 and 9 in §4 are needed for Phases 4–8; question 6 (label printer model) matters for Phase 3 label size.

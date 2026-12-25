@@ -94,7 +94,73 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days. |
-| PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. Changes are audited. |
+| PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. |
+| GET | `/payment-methods` | signed in | `?is_active`. Cash, UPI, Bank transfer and Cheque are created with every business. |
+| POST | `/payment-methods` | `business.settings.manage` | `{name, kind}`; kind: cash, upi, bank, cheque, card, other. |
+| PATCH | `/payment-methods/{id}` | `business.settings.manage` | name, kind, is_active, sort_order. |
+| GET | `/meta/states` | signed in | GST state codes and names. |
+| GET | `/dashboard/summary` | `dashboard.view` | KPI blocks, each only if the user may see that module: `stock`, `purchases`, `payable`, `users`. |
+
+### Products & categories
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/product-categories` | `products.view` or `purchases.view` | `?q&is_active`; sort `name, product_count, created_at, is_active`. |
+| POST / PATCH | `/product-categories[/{id}]` | `products.manage` | Name unique per business (case-insensitive). |
+| DELETE | `/product-categories/{id}` | `products.manage` | 422 while products use it (deactivate instead). |
+| GET | `/products` | `products.view` or `purchases.view` | `?q` (name, SKU, design, fabric, colour, HSN) `&category_id&is_active&stock=in_stock|out_of_stock`; sort `name, sku, design_no, selling_price_per_bundle, gst_rate, available_pieces, created_at, is_active`. Rows include `available_pieces` and `available_bundles`. |
+| POST | `/products` | `products.manage` | `name, gst_rate` required. SKU auto-numbered `P-00001` when empty. `hsn_code` 4/6/8 digits; `gst_rate` 0–40; prices are decimal strings with at most 2 places. |
+| GET / PATCH | `/products/{id}` | view / `products.manage` | |
+
+### Suppliers & customers
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/suppliers` | `suppliers.view`, `purchases.view` or `supplier_ledger.view` | `?q&is_active&state_code&has_balance`; sort `name, code, city, balance, created_at, is_active`. Rows include `balance` (amount owed). |
+| POST | `/suppliers` | `suppliers.manage` | Code auto-numbered `S-00001`. GSTIN sets `state_code`/`state`; a conflicting state is rejected. `opening_balance` (+ optional `opening_date`) is posted to the supplier ledger and can't be changed later. |
+| GET / PATCH | `/suppliers/{id}` | view / `suppliers.manage` | |
+| GET | `/customers` | `customers.view` | Same filters as suppliers (no balance until Phase 6). |
+| POST / PATCH | `/customers[/{id}]` | `customers.manage` | Code `C-00001`. Adds `credit_limit` (empty = not set). |
+
+### Purchases
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/purchases` | `purchases.view` | `?q` (number, bill no., supplier) `&status&supplier_id&date_from&date_to`; sort `purchase_date, number, total, supplier, status, created_at`. |
+| POST | `/purchases` | `purchases.manage` | Creates a **draft**. `{supplier_id, supplier_invoice_no, supplier_invoice_date, purchase_date, round_off, notes, lines: [{product_id, bundle_count, pieces_per_bundle, purchase_price_per_bundle, selling_price_per_bundle, gst_rate?, hsn_code?}]}`. Prices per bundle, before GST. Line errors come back as `lines.<i>.<field>`. The same supplier bill number can't be entered twice (409). |
+| GET | `/purchases/{id}` | `purchases.view` | With lines and all tax amounts. |
+| PATCH | `/purchases/{id}` | `purchases.manage` | Drafts only (409 otherwise). Sending `lines` replaces them all. |
+| DELETE | `/purchases/{id}` | `purchases.manage` | Drafts only. |
+| POST | `/purchases/{id}/post` | `purchases.receive` | **Idempotent** (send `Idempotency-Key`). Assigns `PUR-` number, creates one bundle per `bundle_count` with its own code (`B-00001`) and opaque QR token, one `+pieces` stock movement per bundle, and credits the supplier ledger with the total, all in one transaction. 409 `already_posted`; 422 `business_state_missing` / `supplier_state_missing` when taxed lines can't be classed as CGST+SGST or IGST. |
+
+GST: same state (business vs supplier) → CGST + SGST (half each, CGST rounded half-up, SGST the remainder); different
+state → IGST. Each line is rounded to paise; `round_off` (±0.99) lets the total match the supplier's bill.
+
+### Bundles
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/bundles` | `bundles.view` | `?q` (code, product, SKU, design) `&status&product_id&supplier_id&purchase_id`; sort `code, product, pieces_available, selling_price_per_bundle, received_at, status`. |
+| GET | `/bundles/{id}` | `bundles.view` | With its stock `movements`. |
+
+### Supplier accounts
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/suppliers/{id}/summary` | `supplier_ledger.view` | `{opening, purchased, paid, balance}`. |
+| GET | `/suppliers/{id}/ledger` | `supplier_ledger.view` | `?entry_type&date_from&date_to&q`; sort `entry_date`. Each row has `running_balance`, computed over the whole history so it is right on every page. |
+| GET | `/supplier-payments` | `supplier_ledger.view` | `?q&status&supplier_id&payment_method_id&date_from&date_to`. |
+| POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?}`. Number `SP-00001`. Future dates rejected. |
+| POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. |
+
+`stock_movements` and `supplier_ledger_entries` are append-only: a database trigger rejects UPDATE and DELETE.
+
+### Idempotency
+
+Endpoints marked **Idempotent** accept an `Idempotency-Key` header (max 100 chars). The first request's response is
+stored in the same transaction as its effect. Repeating the key with the same body returns that response again
+(header `Idempotent-Replay: true`) without acting twice; the same key with a different body gets 409
+`idempotency_mismatch`.
 
 ### System
 
