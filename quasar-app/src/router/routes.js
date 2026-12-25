@@ -83,6 +83,43 @@ const routes = [
         component: () => import('@/pages/inventory/ScanPage.vue'),
         meta: { title: 'Scan bundle', section: 'Stock', permission: 'bundles.view' }
       },
+      // --- Inventory ----------------------------------------------------------------
+      {
+        path: 'stock',
+        name: 'stock',
+        component: () => import('@/pages/inventory/StockSummaryPage.vue'),
+        meta: { title: 'Stock summary', section: 'Inventory', permission: 'inventory.view' }
+      },
+      {
+        path: 'stock/adjustments',
+        name: 'stock-adjustments',
+        component: () => import('@/pages/inventory/AdjustmentsPage.vue'),
+        meta: { title: 'Stock adjustments', section: 'Inventory', permission: 'inventory.view' }
+      },
+      {
+        path: 'stock/counts',
+        name: 'stock-counts',
+        component: () => import('@/pages/inventory/StockCountsPage.vue'),
+        meta: { title: 'Stock counts', section: 'Inventory', permission: 'inventory.view' }
+      },
+      {
+        path: 'stock/counts/:id(\\d+)',
+        name: 'stock-count-detail',
+        component: () => import('@/pages/inventory/StockCountDetailPage.vue'),
+        meta: { title: 'Stock count', section: 'Inventory', permission: 'inventory.view' }
+      },
+      {
+        path: 'stock/movements',
+        name: 'stock-movements',
+        component: () => import('@/pages/inventory/StockMovementsPage.vue'),
+        meta: { title: 'Stock movements', section: 'Inventory', permission: 'inventory.view' }
+      },
+      {
+        path: 'stock/reservations',
+        name: 'stock-reservations',
+        component: () => import('@/pages/inventory/ReservationsPage.vue'),
+        meta: { title: 'Reservations', section: 'Inventory', permission: 'inventory.view' }
+      },
       // --- Sales --------------------------------------------------------------------
       {
         path: 'customers',

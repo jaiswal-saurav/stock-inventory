@@ -15,7 +15,7 @@
             <div class="si-section-title">Rollout plan</div>
             <div class="tw-text-sm si-muted tw-mt-0.5">Modules switch on here as each phase is delivered.</div>
           </div>
-          <StatusBadge label="Phase 3 live" tone="success" />
+          <StatusBadge label="Phase 4 live" tone="success" />
         </div>
         <div class="tw-mt-5 tw-grid sm:tw-grid-cols-2 tw-gap-3">
           <div v-for="m in live" :key="m.phase"
@@ -82,7 +82,8 @@ export default {
       live: [
         { phase: 1, label: 'Users, roles & settings' },
         { phase: 2, label: 'Products, suppliers & purchases' },
-        { phase: 3, label: 'Bundles, QR labels & scanning' }
+        { phase: 3, label: 'Bundles, QR labels & scanning' },
+        { phase: 4, label: 'Inventory, adjustments & stock counts' }
       ]
     }
   },
@@ -108,6 +109,10 @@ export default {
           to: can('bundles.view') ? { name: 'bundles', query: { status: 'available' } } : null },
         can('products.view') && { label: 'Active products', value: num(s.stock?.products), icon: 'checkroom',
           color: '#7c3aed', shade: '#5b21b6', hint: 'Designs you buy and sell', to: { name: 'products' } },
+        can('inventory.view') && { label: 'Stock adjustments', value: num(s.inventory?.pending_adjustments), icon: 'fact_check',
+          color: '#0ea5e9', shade: '#0369a1',
+          hint: `waiting for approval · ${num(s.inventory?.set_aside)} pcs set aside · ${num(s.inventory?.reserved)} reserved`,
+          to: { name: 'stock-adjustments', query: { status: 'pending' } } },
         can('purchases.view') && { label: 'Draft purchases', value: num(s.purchases?.drafts), icon: 'pending_actions',
           color: '#f79009', shade: '#b54708', hint: `${num(s.purchases?.posted)} posted`, to: { name: 'purchases', query: { status: 'draft' } } },
         can('supplier_ledger.view') && { label: 'Owed to suppliers', value: s.payable === undefined ? '—' : formatINR(s.payable),
@@ -117,9 +122,15 @@ export default {
       ].filter(Boolean)
     },
     quickActions () {
+      const s = this.summary
       const can = (...c) => this.authStore.can(...c)
       return [
         can('bundles.view') && { label: 'Scan a bundle', icon: 'qr_code_scanner', to: { name: 'scan' } },
+        can('inventory.approve') && s.inventory?.pending_adjustments > 0 && {
+          label: `Approve ${s.inventory.pending_adjustments} stock adjustment${s.inventory.pending_adjustments === 1 ? '' : 's'}`,
+          icon: 'task_alt', to: { name: 'stock-adjustments', query: { status: 'pending' } } },
+        can('inventory.view') && { label: 'Stock summary', icon: 'stacked_bar_chart', to: { name: 'stock' } },
+        can('inventory.adjust') && { label: 'Start a stock count', icon: 'fact_check', to: { name: 'stock-counts' } },
         can('qr.print') && { label: 'Print new QR labels', icon: 'print', to: { name: 'bundles', query: { printed: 'false', status: 'available' } } },
         can('purchases.manage') && { label: 'Enter a supplier bill', icon: 'local_shipping', to: { name: 'purchase-new' } },
         can('supplier_payments.create') && { label: 'Record a supplier payment', icon: 'payments', to: { name: 'supplier-payments' } },

@@ -19,6 +19,8 @@ FIXED_PREFIXES = {
     "customer": "C-",
     "bundle": "B-",
     "supplier_payment": "SP-",
+    "stock_adjustment": "ADJ-",
+    "stock_count": "SC-",
 }
 
 

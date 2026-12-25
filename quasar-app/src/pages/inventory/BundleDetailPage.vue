@@ -11,6 +11,8 @@
           <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Bundles" :to="{ name: 'bundles' }" />
           <q-btn v-if="canPrint && isOpen" outline no-caps color="primary" class="si-btn" icon="autorenew" label="Replace QR"
                  @click="replaceQr" />
+          <q-btn v-if="canAdjust && hasStock" outline no-caps color="primary" class="si-btn" icon="tune" label="Adjust stock"
+                 @click="adjustOpen = true" />
           <q-btn v-if="canSplit && isOpen" outline no-caps color="primary" class="si-btn" icon="call_split" label="Split"
                  @click="splitOpen = true" />
           <q-btn v-if="canPrint && isOpen" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="print"
@@ -20,8 +22,8 @@
       </PageHeader>
 
       <div class="tw-grid tw-gap-5 sm:tw-grid-cols-2 xl:tw-grid-cols-4 tw-mb-6">
-        <StatCard label="Pieces left" :value="`${bundle.pieces_available} / ${bundle.pieces_total}`" icon="inventory_2"
-                  :hint="statusLabel(bundle.status)" />
+        <StatCard label="Available to sell" :value="`${bundle.pieces_available} / ${bundle.pieces_total}`" icon="inventory_2"
+                  :hint="setAsideHint" />
         <StatCard label="Selling rate" :value="formatINR(bundle.selling_rate_per_piece)" icon="sell" color="#12b76a" shade="#027a48"
                   :hint="`${formatINR(bundle.selling_price_per_bundle)} for ${bundle.pieces_total} pcs`" />
         <StatCard v-if="bundle.purchase_rate_per_piece !== undefined" label="Cost rate" :value="formatINR(bundle.purchase_rate_per_piece)"
@@ -36,7 +38,7 @@
         <aside class="si-card tw-p-6 tw-self-start">
           <div class="tw-flex tw-justify-center">
             <div class="tw-p-4 tw-rounded-2xl tw-bg-white tw-shadow-raised tw-border tw-border-slate-100">
-              <QrCode v-if="isOpen || bundle.status === 'damaged'" :value="bundle.qr_token" size="180px" :label="bundle.code" />
+              <QrCode v-if="isOpen || ['damaged', 'quarantined'].includes(bundle.status)" :value="bundle.qr_token" size="180px" :label="bundle.code" />
               <div v-else class="tw-h-[180px] tw-w-[180px] tw-flex tw-flex-col tw-items-center tw-justify-center tw-text-center si-muted">
                 <q-icon name="qr_code_2" size="56px" class="tw-text-slate-300" />
                 <div class="tw-text-sm tw-mt-2">Closed bundle</div>
@@ -46,6 +48,19 @@
           <div class="tw-text-center tw-mt-4">
             <div class="tw-font-mono tw-text-xl tw-font-semibold tw-text-slate-900">{{ bundle.code }}</div>
             <StatusBadge class="tw-mt-2" :label="statusLabel(bundle.status)" :tone="statusTone(bundle.status)" />
+          </div>
+          <q-separator class="tw-my-5" />
+          <div class="si-eyebrow tw-mb-2">Where the pieces are</div>
+          <div class="tw-flex tw-h-2.5 tw-rounded-full tw-overflow-hidden tw-bg-slate-100">
+            <div v-for="s in bucketRows" :key="s.key" :style="{ width: s.pct + '%', background: s.color }" />
+          </div>
+          <div class="tw-grid tw-gap-y-1.5 tw-mt-3 tw-text-sm">
+            <div v-for="s in bucketRows" :key="s.key" class="tw-flex tw-items-center tw-gap-2">
+              <span class="tw-h-2.5 tw-w-2.5 tw-rounded-sm tw-shrink-0" :style="{ background: s.color }" />
+              <span class="si-muted tw-truncate">{{ s.label }}</span>
+              <b class="tw-ml-auto tw-tabular-nums tw-text-slate-800">{{ s.value }}</b>
+              <q-tooltip>{{ s.help }}</q-tooltip>
+            </div>
           </div>
           <q-separator class="tw-my-5" />
           <dl class="tw-grid tw-grid-cols-[110px_1fr] tw-gap-y-2.5 tw-text-sm">
@@ -81,6 +96,7 @@
           <q-tabs v-model="tab" dense no-caps align="left" active-color="primary" indicator-color="primary"
                   class="tw-px-2 tw-border-b tw-border-slate-200/70 tw-text-slate-600">
             <q-tab name="movements" icon="swap_vert" label="Stock movements" />
+            <q-tab name="adjustments" icon="tune" :label="`Adjustments (${bundle.adjustments.length})`" />
             <q-tab name="lineage" icon="account_tree" :label="`Split bundles (${bundle.children.length})`" />
             <q-tab name="qr" icon="qr_code_2" label="QR history" />
             <q-tab name="prints" icon="print" label="Print history" />
@@ -100,6 +116,9 @@
                 <template #body-cell-movement_type="props">
                   <q-td :props="props"><StatusBadge :label="movementLabel(props.value)" :tone="props.row.quantity > 0 ? 'success' : 'warning'" /></q-td>
                 </template>
+                <template #body-cell-bucket="props">
+                  <q-td :props="props"><StatusBadge v-bind="bucketBadge(props.value)" /></q-td>
+                </template>
                 <template #body-cell-note="props">
                   <q-td :props="props">
                     <router-link v-if="props.row.reference_type === 'bundle'" class="tw-text-brand-600 tw-no-underline"
@@ -108,6 +127,10 @@
                   </q-td>
                 </template>
               </q-table>
+            </q-tab-panel>
+
+            <q-tab-panel name="adjustments" class="tw-p-0">
+              <AdjustmentList :rows="bundle.adjustments" :show-bundle="false" @changed="load" />
             </q-tab-panel>
 
             <q-tab-panel name="lineage" class="tw-p-6">
@@ -157,6 +180,7 @@
       </div>
 
       <SplitBundleDialog v-model="splitOpen" :bundle="bundle" @done="afterSplit" />
+      <AdjustStockDialog v-model="adjustOpen" :initial-bundle="bundle" @done="afterAdjust" />
     </template>
   </q-page>
 </template>
@@ -170,24 +194,33 @@ import QrCode from '@/components/QrCode.vue'
 import StatCard from '@/components/StatCard.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import SplitBundleDialog from './SplitBundleDialog.vue'
+import AdjustStockDialog from './AdjustStockDialog.vue'
+import AdjustmentList from './AdjustmentList.vue'
 import { LABEL_LAYOUTS } from '@/config/labels'
-import { BUNDLE_STATUS, MOVEMENT_TYPES } from './bundleStatus'
+import { BUCKETS, BUNDLE_STATUS, MOVEMENT_TYPES, badge } from './bundleStatus'
 import { formatDateTime, formatINR } from '@/utils/format'
+
+const BUCKET_COLORS = {
+  available: '#3b65f5', reserved: '#0ea5e9', damaged: '#ef4444', quarantined: '#f59e0b', sold: '#12b76a',
+  split_out: '#a78bfa', supplier_returned: '#94a3b8', written_off: '#475569'
+}
 
 export default {
   name: 'BundleDetailPage',
-  components: { PageHeader, QrCode, StatCard, StatusBadge, SplitBundleDialog },
+  components: { PageHeader, QrCode, StatCard, StatusBadge, SplitBundleDialog, AdjustStockDialog, AdjustmentList },
 
   data () {
     return {
       bundle: null,
       tab: 'movements',
       splitOpen: false,
+      adjustOpen: false,
       movementColumns: [
         { name: 'created_at', label: 'When', field: 'created_at', align: 'left', format: v => formatDateTime(v) },
         { name: 'movement_type', label: 'Type', field: 'movement_type', align: 'left' },
+        { name: 'bucket', label: 'Stock', field: 'bucket', align: 'left' },
         { name: 'quantity', label: 'Pieces', field: 'quantity', align: 'right' },
-        { name: 'balance_after', label: 'Left after', field: 'balance_after', align: 'right' },
+        { name: 'balance_after', label: 'Balance', field: 'balance_after', align: 'right' },
         { name: 'note', label: 'Note', field: 'note', align: 'left' }
       ],
       qrColumns: [
@@ -212,6 +245,22 @@ export default {
     canPrint () { return this.authStore.can('qr.print') },
     canSplit () { return this.authStore.can('bundles.split') },
     canPurchases () { return this.authStore.can('purchases.view') },
+    canAdjust () { return this.authStore.can('inventory.adjust') },
+    // Pieces still in the shop that an adjustment could move (reserved pieces belong to an invoice).
+    hasStock () { return this.bundle.pieces_available + this.bundle.pieces_damaged + this.bundle.pieces_quarantined > 0 },
+    setAsideHint () {
+      const b = this.bundle
+      const parts = [b.pieces_reserved && `${b.pieces_reserved} reserved`, b.pieces_damaged && `${b.pieces_damaged} damaged`,
+        b.pieces_quarantined && `${b.pieces_quarantined} quarantined`].filter(Boolean)
+      return parts.length ? parts.join(' · ') : this.statusLabel(b.status)
+    },
+    bucketRows () {
+      const b = this.bundle
+      const keys = Object.keys(BUCKET_COLORS).filter(k => b[`pieces_${k}`] || k === 'available')
+      const total = keys.reduce((s, k) => s + b[`pieces_${k}`], 0) || 1
+      return keys.map(k => ({ key: k, color: BUCKET_COLORS[k], label: BUCKETS[k][0], help: BUCKETS[k][2],
+        value: b[`pieces_${k}`], pct: (b[`pieces_${k}`] / total) * 100 }))
+    },
     isOpen () { return ['available', 'partially_sold'].includes(this.bundle?.status) },
     headerLine () {
       const p = this.bundle.product
@@ -231,6 +280,11 @@ export default {
     statusLabel (s) { return (BUNDLE_STATUS[s] || [s])[0] },
     statusTone (s) { return (BUNDLE_STATUS[s] || [s, 'neutral'])[1] },
     movementLabel (t) { return MOVEMENT_TYPES[t] || t },
+    bucketBadge (b) { return badge(BUCKETS, b) },
+    afterAdjust () {
+      this.tab = 'adjustments'
+      this.load()
+    },
     async load () {
       try {
         const { data } = await api.get(`/bundles/${this.id}`)

@@ -86,7 +86,7 @@ class SupplierLedgerEntry(BusinessScopedMixin, db.Model):
     """Append-only (a database trigger blocks UPDATE/DELETE).
 
     credit = the shop owes the supplier more (opening balance, posted purchase)
-    debit  = the shop owes less (payment)
+    debit  = the shop owes less (payment; goods returned to the supplier = debit note)
     balance payable = SUM(credit - debit)
     """
 
@@ -94,7 +94,7 @@ class SupplierLedgerEntry(BusinessScopedMixin, db.Model):
     __table_args__ = (
         db.CheckConstraint("debit >= 0 AND credit >= 0", name="amounts_non_negative"),
         db.CheckConstraint("(debit > 0) <> (credit > 0)", name="one_side_only"),
-        db.CheckConstraint("entry_type IN ('opening', 'purchase', 'payment', 'payment_reversal')",
+        db.CheckConstraint("entry_type IN ('opening', 'purchase', 'payment', 'payment_reversal', 'supplier_return')",
                            name="entry_type_valid"),
         db.Index("ix_supplier_ledger_supplier_date", "supplier_id", "entry_date", "id"),
     )

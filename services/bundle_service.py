@@ -14,11 +14,12 @@ import secrets
 from decimal import ROUND_HALF_UP, Decimal
 
 from models import (
-    OPEN_BUNDLE_STATUSES, Bundle, BundleQrCode, BusinessSettings, QrPrintLog, StockMovement, db, utcnow,
+    OPEN_BUNDLE_STATUSES, Bundle, BundleQrCode, BusinessSettings, PurchaseLine, QrPrintLog, StockAdjustment,
+    StockMovement, db, utcnow,
 )
 from utils.http import BusinessRuleError, Gone, NotFound, ValidationError
 
-from . import audit
+from . import audit, stock
 from .catalog_service import _iso
 from .sequences import next_number
 
@@ -48,6 +49,11 @@ def serialize_bundle(bundle, with_cost=False):
         "parent_bundle_id": bundle.parent_bundle_id,
         "parent_code": bundle.parent.code if bundle.parent_bundle_id else None,
         "pieces_total": bundle.pieces_total, "pieces_available": bundle.pieces_available,
+        "pieces_reserved": bundle.pieces_reserved, "pieces_damaged": bundle.pieces_damaged,
+        "pieces_quarantined": bundle.pieces_quarantined, "pieces_sold": bundle.pieces_sold,
+        "pieces_supplier_returned": bundle.pieces_supplier_returned, "pieces_written_off": bundle.pieces_written_off,
+        "pieces_split_out": bundle.pieces_split_out, "pieces_found": bundle.pieces_found,
+        "pieces_on_hand": stock.on_hand(bundle),
         "selling_price_per_bundle": bundle.selling_price_per_bundle,
         "selling_rate_per_piece": per_piece(bundle.selling_price_per_bundle, bundle.pieces_total),
         "received_at": _iso(bundle.received_at),
@@ -61,7 +67,8 @@ def serialize_bundle(bundle, with_cost=False):
 
 
 def serialize_movement(m):
-    return {"id": m.id, "movement_type": m.movement_type, "quantity": m.quantity, "balance_after": m.balance_after,
+    return {"id": m.id, "movement_type": m.movement_type, "bucket": m.bucket, "quantity": m.quantity,
+            "balance_after": m.balance_after,
             "reference_type": m.reference_type, "reference_id": m.reference_id, "note": m.note,
             "created_at": _iso(m.created_at)}
 
@@ -105,6 +112,16 @@ def bundle_detail(business_id, bundle, with_cost=False):
     data["print_log"] = [{"id": p.id, "printed_at": _iso(p.printed_at), "printed_by": _user_name(p.printed_by_id, names),
                           "layout": p.layout, "copies": p.copies, "is_reprint": p.is_reprint} for p in prints]
     data["qr_token"] = bundle.qr_token
+    if with_cost:
+        # Lets the adjustment dialog preview a supplier-return debit note (cost share + GST at this rate).
+        line = db.session.get(PurchaseLine, bundle.purchase_line_id) if bundle.purchase_line_id else None
+        data["purchase_gst_rate"] = line.gst_rate if line else None
+    from services.inventory_service import serialize_adjustment  # local: inventory_service imports this module
+    adjustments = db.session.execute(
+        db.select(StockAdjustment).where(StockAdjustment.business_id == business_id,
+                                         StockAdjustment.bundle_id == bundle.id)
+        .order_by(StockAdjustment.id.desc()).limit(50)).unique().scalars().all()
+    data["adjustments"] = [serialize_adjustment(a, with_value=with_cost) for a in adjustments]
     return data
 
 
@@ -162,7 +179,7 @@ def replace_qr(business_id, actor, bundle_id, reason):
     if not reason:
         raise ValidationError("Give a reason for replacing the QR code.", {"reason": "This field is required"})
     bundle = get_bundle(business_id, bundle_id, for_update=True)
-    if bundle.status not in OPEN_BUNDLE_STATUSES + ("damaged",):
+    if bundle.status not in OPEN_BUNDLE_STATUSES + ("damaged", "quarantined"):
         raise BusinessRuleError(f"Bundle {bundle.code} is {bundle.status}; its label can't be replaced.",
                                 code="bundle_closed")
     old = _active_qr(bundle)
@@ -271,18 +288,15 @@ def split_bundle(business_id, actor, bundle_id, pieces, note=None):
     db.session.add(BundleQrCode(business_id=business_id, bundle_id=child.id, token=child.qr_token, status="active",
                                 created_by_id=actor.id))
 
-    parent.pieces_available -= pieces
-    if parent.pieces_available == 0:
-        parent.status = "split"
     now = utcnow()
     note = (note or "").strip()[:200] or None
-    db.session.add(StockMovement(
-        business_id=business_id, bundle_id=parent.id, product_id=parent.product_id, movement_type="split_out",
-        quantity=-pieces, balance_after=parent.pieces_available, reference_type="bundle", reference_id=child.id,
-        note=f"Split into {child.code}" + (f": {note}" if note else ""), created_by_id=actor.id, created_at=now))
+    # Parent: available -> split_out (closes when nothing is left); child: new pieces in available.
+    stock.move(parent, "available", "split_out", pieces, movement_type="split_out", actor=actor,
+               reference_type="bundle", reference_id=child.id, now=now,
+               note=f"Split into {child.code}" + (f": {note}" if note else ""))
     db.session.add(StockMovement(
         business_id=business_id, bundle_id=child.id, product_id=child.product_id, movement_type="split_in",
-        quantity=pieces, balance_after=pieces, reference_type="bundle", reference_id=parent.id,
+        bucket="available", quantity=pieces, balance_after=pieces, reference_type="bundle", reference_id=parent.id,
         note=f"Split from {parent.code}" + (f": {note}" if note else ""), created_by_id=actor.id, created_at=now))
     audit.record("bundle.split", entity_type="bundle", entity_id=parent.id,
                  details={"parent": parent.code, "child": child.code, "pieces": pieces,

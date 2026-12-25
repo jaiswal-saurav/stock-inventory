@@ -143,20 +143,68 @@ replacing a lost label revokes the old token, which then scans as 410.
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/bundles` | `bundles.view` | `?q` (code, product, SKU, design) `&status&open=true\|false&printed=true\|false&product_id&supplier_id&purchase_id&parent_id`; sort `code, product, pieces_available, selling_price_per_bundle, received_at, status, print_count`. Rows include `selling_rate_per_piece`, `parent_code`, `print_count`. `purchase_price_per_bundle` / `purchase_rate_per_piece` only with `purchases.view`. |
-| GET | `/bundles/{id}` | `bundles.view` | Plus `qr_token` (active), `movements`, `children` (split-off bundles), `qr_codes` (history; revoked tokens hidden), `print_log` (latest 50). |
+| GET | `/bundles` | `bundles.view` | `?q` (code, product, SKU, design) `&status&open=true\|false&printed=true\|false&product_id&supplier_id&purchase_id&parent_id`; sort `code, product, pieces_available, selling_price_per_bundle, received_at, status, print_count`. Rows include `selling_rate_per_piece`, `parent_code`, `print_count` and every stock bucket: `pieces_available, pieces_reserved, pieces_damaged, pieces_quarantined, pieces_sold, pieces_supplier_returned, pieces_written_off, pieces_split_out, pieces_found, pieces_on_hand`. `purchase_price_per_bundle` / `purchase_rate_per_piece` only with `purchases.view`. |
+| GET | `/bundles/{id}` | `bundles.view` | Plus `qr_token` (active), `movements` (each with its `bucket`), `children` (split-off bundles), `qr_codes` (history; revoked tokens hidden), `print_log` (latest 50), `adjustments` (latest 50). With `purchases.view` also `purchase_gst_rate` (for the supplier-return debit preview). |
 | GET | `/scan/{token}` | `bundles.view` | Resolve a scanned QR. 404 unknown (or another business's); 410 `qr_revoked` for a replaced label, with `details.bundle_id` / `bundle_code`. |
 | POST | `/bundles/{id}/split` | `bundles.split` | **Idempotent.** `{pieces, note?}`. Moves pieces into a new child bundle (`B-` number, new QR, `parent_bundle_id`). Child cost and selling price = parent's per-bundle price × pieces ÷ parent's original pieces, rounded half-up. Writes `split_out` / `split_in` movements; total stock unchanged. Parent with 0 left becomes `split` (closed). 400 more than available; 422 `bundle_not_splittable` when closed. Returns `{parent, child}`. |
 | POST | `/bundles/{id}/qr` | `qr.print` | **Idempotent.** `{reason}`. Revokes the active QR and issues a new one for the same bundle. Audited. |
 | GET | `/bundles/labels` | `qr.print` | `?ids=1,2,3` or `?purchase_id=7` (open bundles). Label data + the business's default `layout`. Reading is not logged. Max 500; 422 `bundle_closed` for closed bundles. |
 | POST | `/bundles/print-log` | `qr.print` | **Idempotent.** `{bundle_ids[], layout, copies?}`, layout `thermal_50x25`, `thermal_75x50` or `a4_24`, copies 1–20. Logs each label as first print or reprint; returns `{printed, reprints}`. The log is append-only. |
 
+### Inventory
+
+Every piece of a bundle is in exactly one **bucket**: `available`, `reserved`, `damaged`, `quarantined`, `sold`,
+`supplier_returned`, `written_off` or `split_out`. The database enforces that no bucket is negative and that the
+buckets add up to `pieces_total + pieces_found`. Every change writes one `stock_movements` row per bucket touched
+(`bucket`, signed `quantity`, `balance_after`), so each bucket can be rebuilt from its movements.
+
+The bundle `status` follows the buckets: `available` / `partially_sold` while pieces are available or reserved,
+otherwise `quarantined`, `damaged`, `sold`, `split`, `returned` or `written_off`.
+
+**Reservations** (decision P4a): confirming an invoice moves pieces available → reserved; dispatch moves them
+reserved → sold (`sale`); cancelling releases them back (`release`). The invoice endpoints arrive in Phase 5;
+the service functions and the read-only list exist now.
+
+**Adjustments** (decision P4b): requested with `inventory.adjust`, applied when someone with `inventory.approve`
+approves; an approver can't approve their own request. The Owner's own requests apply at once. Approval re-checks stock.
+
+| Action | From | To |
+|---|---|---|
+| `mark_damaged` | available, quarantined | damaged |
+| `quarantine` | available | quarantined |
+| `release` | quarantined | available |
+| `restore` | damaged | available |
+| `write_off` | available, damaged, quarantined | written_off |
+| `return_to_supplier` | available, damaged, quarantined | supplier_returned, plus a supplier ledger debit (P4c) |
+| `found` | — | available (adds to `pieces_found`) |
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/inventory/totals` | `inventory.view` | `{buckets: {available, reserved, ...}, pending_adjustments}`; `value_at_cost` (available + reserved at each bundle's per-piece cost) only with `purchases.view`. |
+| GET | `/inventory/summary` | `inventory.view` | Stock by product: `?q&category_id&stock=in_stock\|out_of_stock\|set_aside`; sort `name, sku, available, reserved, damaged, quarantined, sold, bundles, value_at_cost`. Rows: bucket sums, `on_hand`, open `bundles`, `value_at_cost` (with `purchases.view`). |
+| GET | `/inventory/reconcile` | `inventory.view` | Compares every bundle bucket with the sum of its movements: `{ok, checked_bundles, mismatches[]}`. |
+| GET | `/inventory/movements` | `inventory.view` | `?q&bundle_id&product_id&bucket&movement_type&date_from&date_to`; sort `created_at, quantity, bundle, product`. Movement types: `purchase, split_out, split_in, reserve, release, sale, adjust_<action>`. |
+| GET | `/inventory/reservations` | `inventory.view` | `?q&status=active\|released\|consumed&bundle_id`. |
+| GET | `/inventory/adjustments` | `inventory.view` | `?q&status=pending\|approved\|rejected\|cancelled&action&bundle_id&product_id&stock_count_id&mine=true`. Rows: `number` (ADJ-), `action_label`, buckets, `bundle`, `product`, requester / decider, `decision_note`; with `purchases.view` `debit_amount` and, while pending, `debit_amount_preview`. |
+| GET | `/inventory/adjustments/{id}` | `inventory.view` | One adjustment. |
+| POST | `/inventory/adjustments` | `inventory.adjust` | **Idempotent.** `{bundle_id, action, pieces, reason, from_bucket?}`. 400 more pieces than the bucket holds or a bucket the action can't use; 422 `no_supplier`. Returns 201, `status` `pending` (or `approved` for the Owner). |
+| POST | `/inventory/adjustments/{id}/approve` | `inventory.approve` | **Idempotent.** `{note?}`. 403 `own_request`; 409 `already_decided`; 422 `insufficient_stock` if the pieces are gone. |
+| POST | `/inventory/adjustments/{id}/reject` | `inventory.approve` | **Idempotent.** `{note}` (required). |
+| POST | `/inventory/adjustments/{id}/cancel` | requester or `inventory.approve` | **Idempotent.** |
+| GET | `/inventory/counts` | `inventory.view` | `?q&status=open\|finished\|cancelled`. Rows: `number` (SC-), `counted_bundles`, `differences`. |
+| POST | `/inventory/counts` | `inventory.adjust` | **Idempotent.** `{category_id? \| product_id?, note?}`. One open count at a time: 409 `count_open` with `details.id`. |
+| GET | `/inventory/counts/{id}` | `inventory.view` | Plus `scope`, `lines` (`expected_pieces` = available + reserved when counted, `counted_pieces`, `difference`), `not_counted`, `adjustments`. |
+| POST | `/inventory/counts/{id}/lines` | `inventory.adjust` | `{token \| bundle_id, counted_pieces}`; recording a bundle again corrects it. 422 `out_of_scope`. |
+| DELETE | `/inventory/counts/{id}/lines/{line_id}` | `inventory.adjust` | Remove a line while the count is open. |
+| POST | `/inventory/counts/{id}/finish` | `inventory.adjust` | **Idempotent.** Each difference becomes an adjustment (`write_off` for missing pieces, `found` for extra), pending approval (applied at once when the Owner finishes). Uncounted bundles are not changed. |
+| POST | `/inventory/counts/{id}/cancel` | `inventory.adjust` | **Idempotent.** Nothing is adjusted. |
+
 ### Supplier accounts
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/suppliers/{id}/summary` | `supplier_ledger.view` | `{opening, purchased, paid, balance}`. |
-| GET | `/suppliers/{id}/ledger` | `supplier_ledger.view` | `?entry_type&date_from&date_to&q`; sort `entry_date`. Each row has `running_balance`, computed over the whole history so it is right on every page. |
+| GET | `/suppliers/{id}/summary` | `supplier_ledger.view` | `{opening, purchased, returned, paid, balance}`. |
+| GET | `/suppliers/{id}/ledger` | `supplier_ledger.view` | `?entry_type&date_from&date_to&q` (entry types include `supplier_return`, a debit referenced by the ADJ number); sort `entry_date`. Each row has `running_balance`, computed over the whole history so it is right on every page. |
 | GET | `/supplier-payments` | `supplier_ledger.view` | `?q&status&supplier_id&payment_method_id&date_from&date_to`. |
 | POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?}`. Number `SP-00001`. Future dates rejected. |
 | POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. |

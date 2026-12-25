@@ -32,10 +32,12 @@ def supplier_summary(business_id, supplier_id):
                 SupplierLedgerEntry.entry_type == "payment_reversal"), 0),
             func.coalesce(func.sum(SupplierLedgerEntry.credit - SupplierLedgerEntry.debit).filter(
                 SupplierLedgerEntry.entry_type == "opening"), 0),
+            func.coalesce(func.sum(SupplierLedgerEntry.debit).filter(
+                SupplierLedgerEntry.entry_type == "supplier_return"), 0),
         ).where(SupplierLedgerEntry.business_id == business_id, SupplierLedgerEntry.supplier_id == supplier_id)
     ).one()
-    purchased, paid, opening = (Decimal(v).quantize(Decimal("0.01")) for v in totals)
-    return {"opening": opening, "purchased": purchased, "paid": paid,
+    purchased, paid, opening, returned = (Decimal(v).quantize(Decimal("0.01")) for v in totals)
+    return {"opening": opening, "purchased": purchased, "paid": paid, "returned": returned,
             "balance": supplier_balance(business_id, supplier_id)}
 
 

@@ -26,6 +26,11 @@ def dashboard_summary():
             "unlabelled": scalar(db.select(func.count(Bundle.id)).where(
                 Bundle.business_id == bid, Bundle.status.in_(OPEN_BUNDLE_STATUSES), Bundle.print_count == 0)),
         }
+    if has_permission("inventory.view"):
+        from services import inventory_service
+        buckets = inventory_service.bucket_totals(bid)
+        data["inventory"] = {"reserved": buckets["reserved"], "set_aside": buckets["damaged"] + buckets["quarantined"],
+                             "pending_adjustments": inventory_service.pending_adjustments(bid)}
     if has_permission("purchases.view"):
         data["purchases"] = {
             "drafts": scalar(db.select(func.count(Purchase.id)).where(Purchase.business_id == bid, Purchase.status == "draft")),

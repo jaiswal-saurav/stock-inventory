@@ -82,12 +82,16 @@ Each phase: plan + files listed before starting → implement → tests → repo
 | P3a | QR label size? | **Configurable.** 50×25 mm thermal (default), 75×50 mm thermal, A4 sheet of 24 (70×37 mm). Business setting, can be changed at print time. Fix the default once the printer is bought (Q6). |
 | P3b | Split pricing? | **Proportional.** Child cost and selling price = parent's per-piece rate × pieces moved (half-up to the paisa); parent keeps its original quantity and prices, so its per-piece rate is unchanged. |
 | P3c | QR content? | **Token only.** Random opaque token; works with USB scanners offline and survives a change of server address. |
+| Q3 / P4a | When is stock deducted? | **Reserve, then dispatch.** Confirming an invoice reserves the pieces (they can't be sold twice); dispatch turns them into a sale; cancelling the invoice releases them. |
+| P4b | Who approves adjustments? | **Approver, not requester.** Requests need `inventory.adjust`; applying needs `inventory.approve`, and nobody approves their own request. The Owner's own adjustments apply at once. |
+| P4c | Returns to a supplier? | **Pieces + debit note.** Returned pieces leave stock and a debit (cost share + GST at the purchase line's rate) goes into the supplier ledger, reducing the balance owed. |
+| P4d | Stock locations? | **One location.** No rack/godown tracking in release 1. |
 
 ### Before Phases 3–6 (business — ask the shop, spec §17)
 
 1. Are all sarees in a bundle the same design/value, or can a bundle be mixed?
 2. Can a full bundle be sold at a negotiated price different from the listed bundle price?
-3. When is stock deducted: at invoice confirmation or at dispatch/handover?
+3. ~~When is stock deducted?~~ Answered: reserve at confirmation, deduct at dispatch (P4a).
 4. Is GST invoicing required, and with which registration/tax setup?
 5. Can one payment settle several outstanding invoices for the same customer?
 6. How many computers, simultaneous users and printers (and which label printer model)?
@@ -128,3 +132,12 @@ Phase 3 notes:
 - Bundle cost (`purchase_price_per_bundle`) is now returned only to users with `purchases.view`; billing staff see selling prices only.
 - Print labels from Chrome/Edge with margins *None* and scale *100%*; confirm the real label stock and printer (Q6) before go-live.
 - Next: Phase 4 (inventory: reservations, adjustments with approval, stock summary). Question 3 (when stock is deducted) is needed.
+
+| 4 | Done 2026-12-25 (branch `phase-4-inventory`) | 100 backend tests pass (18 new), incl. database constraints (no negative bucket, pieces conserved), reserve → dispatch "3 sold, 7 remain" and release, over-reserving refused, concurrent reservations never oversell, staff request → approver applies, approver can't approve own request, Owner applies at once, reject/cancel, approval re-checks stock, found pieces and closing statuses, supplier return 2 × ₹300 + 5% GST = ₹630 debit, stock count → write-off/found adjustments, count scope, movements append-only, every bucket reconciles with its movements; migration upgrade → downgrade → upgrade checked on Phase 3 data with real splits (7 bundles reconcile); production build passes; browser walk-through on a throwaway database (staff: adjust by code, adjust from bundle page, stock count by QR and code, finish; owner: approve, return to supplier with ₹630 debit preview, supplier balance reduced, ledger balanced) |
+
+Phase 4 notes:
+- Delivered: stock buckets on `bundles` with database checks, `stock_movements.bucket`, `stock_reservations`, `stock_adjustments` (ADJ-), `stock_counts` / `stock_count_lines` (SC-), supplier-return ledger entries; screens Stock summary, Adjustments, Stock counts (scan and count), Movements, Reservations; bundle page shows where its pieces are, its adjustments and an "Adjust stock" button; dashboard tile and quick actions for pending approvals.
+- The migration back-fills `pieces_split_out` and the matching `split_out` bucket movements for bundles split in Phase 3.
+- Reserved pieces can't be adjusted; release the reservation (cancel the invoice) first.
+- Counts are blind: the expected number is shown only after a bundle is counted. Uncounted bundles are never adjusted.
+- Next: Phase 5 (billing / POS and orders), which uses the reservation functions. Questions 2, 5, 8 and 9 in §4 are needed.

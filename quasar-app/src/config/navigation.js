@@ -27,6 +27,16 @@ export const NAV_GROUPS = [
     ]
   },
   {
+    label: 'Inventory',
+    items: [
+      { label: 'Stock summary', icon: 'stacked_bar_chart', to: { name: 'stock' }, permission: 'inventory.view' },
+      { label: 'Adjustments', icon: 'tune', to: { name: 'stock-adjustments' }, permission: 'inventory.view' },
+      { label: 'Stock counts', icon: 'fact_check', to: { name: 'stock-counts' }, permission: 'inventory.view' },
+      { label: 'Movements', icon: 'swap_vert', to: { name: 'stock-movements' }, permission: 'inventory.view' },
+      { label: 'Reservations', icon: 'bookmark_added', to: { name: 'stock-reservations' }, permission: 'inventory.view' }
+    ]
+  },
+  {
     label: 'Sales',
     items: [
       { label: 'Customers', icon: 'storefront', to: { name: 'customers' }, permission: 'customers.view' }
@@ -45,7 +55,6 @@ export const NAV_GROUPS = [
 
 /** Modules coming in later phases (shown on the dashboard roadmap). */
 export const UPCOMING_MODULES = [
-  { phase: 4, label: 'Inventory & stock movements', icon: 'inventory_2' },
   { phase: 5, label: 'Billing (POS) & orders', icon: 'point_of_sale' },
   { phase: 6, label: 'Payments, ledger & returns', icon: 'account_balance_wallet' },
   { phase: 7, label: 'Reports & backups', icon: 'insights' }

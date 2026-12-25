@@ -181,8 +181,8 @@ def test_split_moves_pieces_into_child_with_proportional_prices(app, gst_shop, o
 
     parent_detail = _detail(owner_client, parent_id)
     assert [c["code"] for c in parent_detail["children"]] == ["B-00006"]
-    assert [(m["movement_type"], m["quantity"], m["balance_after"]) for m in parent_detail["movements"]] == \
-        [("purchase", 10, 10), ("split_out", -4, 6)]
+    assert [(m["movement_type"], m["bucket"], m["quantity"], m["balance_after"]) for m in parent_detail["movements"]] == \
+        [("purchase", "available", 10, 10), ("split_out", "available", -4, 6), ("split_out", "split_out", 4, 4)]
     assert [(m["movement_type"], m["quantity"]) for m in child_detail["movements"]] == [("split_in", 4)]
     assert "Customer sample" in child_detail["movements"][0]["note"]
     assert owner_client.get(f"/api/v1/bundles?parent_id={parent_id}").get_json()["total"] == 1
@@ -257,7 +257,7 @@ def test_concurrent_splits_never_oversell_a_bundle(app, gst_shop, owner_client):
     assert _product_pieces(owner_client, product["id"]) == 50
     with app.app_context():
         moved = db.session.execute(db.select(db.func.sum(StockMovement.quantity))
-                                   .where(StockMovement.bundle_id == pid)).scalar_one()
+                                   .where(StockMovement.bundle_id == pid, StockMovement.bucket == "available")).scalar_one()
         assert moved == 4
 
 

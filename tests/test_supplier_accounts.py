@@ -30,7 +30,8 @@ def test_payment_reduces_balance_and_is_idempotent(app, owner_client):
     assert changed.status_code == 409 and changed.get_json()["error"]["code"] == "idempotency_mismatch"
 
     summary = owner_client.get(f"/api/v1/suppliers/{s['id']}/summary").get_json()["data"]
-    assert summary == {"opening": "10000.00", "purchased": "0.00", "paid": "2500.50", "balance": "7499.50"}
+    assert summary == {"opening": "10000.00", "purchased": "0.00", "paid": "2500.50", "returned": "0.00",
+                       "balance": "7499.50"}
 
 
 def test_payment_validation(owner_client):

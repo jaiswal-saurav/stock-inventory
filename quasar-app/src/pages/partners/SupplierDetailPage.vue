@@ -19,7 +19,7 @@
         <StatCard label="We owe" :value="formatINR(summary.balance)" :loading="summaryLoading" icon="account_balance"
                   color="#f79009" shade="#b54708" hint="Current balance payable" />
         <StatCard label="Purchased" :value="formatINR(summary.purchased)" :loading="summaryLoading" icon="local_shipping"
-                  hint="Posted purchases" />
+                  :hint="Number(summary.returned) ? `Posted purchases · ${formatINR(summary.returned)} returned` : 'Posted purchases'" />
         <StatCard label="Paid" :value="formatINR(summary.paid)" :loading="summaryLoading" icon="payments"
                   color="#12b76a" shade="#027a48" hint="Net of reversals" />
         <StatCard label="Opening balance" :value="formatINR(summary.opening)" :loading="summaryLoading" icon="history"
@@ -114,7 +114,8 @@ import SupplierPaymentDialog from '@/pages/accounts/SupplierPaymentDialog.vue'
 
 const ENTRY = {
   opening: ['Opening', 'info'], purchase: ['Purchase', 'warning'],
-  payment: ['Payment', 'success'], payment_reversal: ['Reversal', 'danger']
+  payment: ['Payment', 'success'], payment_reversal: ['Reversal', 'danger'],
+  supplier_return: ['Goods returned', 'brand']
 }
 const money = v => (Number(v) ? formatINR(v) : '')
 
