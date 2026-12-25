@@ -71,18 +71,18 @@
           </tr>
         </thead>
         <tbody>
-          <tr v-for="l in inv.lines" :key="l.id">
+          <tr v-for="l in printLines" :key="l.id">
             <td>{{ l.line_no }}</td>
             <td>
               <div class="tw-font-medium">{{ l.product.name }}</div>
               <div class="tw-text-[10.5px] tw-text-slate-500">
-                {{ [l.product.design_no && `Design ${l.product.design_no}`, l.product.color, `Bundle ${l.bundle_code}`].filter(Boolean).join(' · ') }}
+                {{ [l.product.design_no && `Design ${l.product.design_no}`, l.product.color, bundleText(l)].filter(Boolean).join(' · ') }}
               </div>
             </td>
             <td class="tw-font-mono">{{ l.hsn_code || '' }}</td>
             <td class="num">
               {{ l.pieces }} pcs
-              <div v-if="l.is_full_bundle" class="tw-text-[10.5px] tw-text-slate-500">1 box</div>
+              <div v-if="l.full_bundles" class="tw-text-[10.5px] tw-text-slate-500">{{ l.full_bundles }} box{{ l.full_bundles === 1 ? '' : 'es' }}</div>
             </td>
             <td class="num">{{ money(l.rate_per_piece) }}</td>
             <td class="num">{{ discount(l) }}</td>
@@ -174,8 +174,8 @@
       <div>{{ c.name }}<span v-if="c.phone"> · {{ c.phone }}</span></div>
       <div v-if="c.gstin">GSTIN {{ c.gstin }}</div>
       <div class="si-rule" />
-      <div v-for="l in inv.lines" :key="l.id" class="tw-mb-1">
-        <div>{{ l.product.name }} <span class="tw-text-[10px]">({{ l.bundle_code }})</span></div>
+      <div v-for="l in printLines" :key="l.id" class="tw-mb-1">
+        <div>{{ l.product.name }} <span class="tw-text-[10px]">({{ l.bundle_codes.join(', ') }})</span></div>
         <div class="tw-flex tw-justify-between">
           <span>{{ l.pieces }} x {{ money(l.rate_per_piece) }}<span v-if="discount(l)"> −{{ discount(l) }}</span></span>
           <span>{{ money(l.taxable_amount) }}</span>
@@ -221,7 +221,28 @@ export default {
     c () { return this.inv.customer },
     estimate () { return this.inv.doc_type === 'estimate' },
     cancelled () { return this.inv.order_status === 'cancelled' },
-    totalDiscount () { return Number(this.inv.line_discount_total) + Number(this.inv.bill_discount) }
+    totalDiscount () { return Number(this.inv.line_discount_total) + Number(this.inv.bill_discount) },
+    /** Lines of the same product at the same rate, discount and GST print as one line (several bundles of a design). */
+    printLines () {
+      const groups = []
+      const byKey = {}
+      for (const l of this.inv.lines) {
+        const key = [l.product_id, l.rate_per_piece, l.discount_percent, l.gst_rate].join('|')
+        let g = byKey[key]
+        if (!g) {
+          g = byKey[key] = { ...l, line_no: groups.length + 1, bundle_codes: [], full_bundles: 0, pieces: 0,
+            discount_amount: 0, bill_discount_share: 0, taxable_amount: 0, tax_amount: 0, line_total: 0 }
+          groups.push(g)
+        }
+        g.bundle_codes.push(l.bundle_code)
+        if (l.is_full_bundle) g.full_bundles += 1
+        g.pieces += l.pieces
+        for (const f of ['discount_amount', 'bill_discount_share', 'taxable_amount', 'tax_amount', 'line_total']) {
+          g[f] = Math.round((Number(g[f]) + Number(l[f])) * 100) / 100
+        }
+      }
+      return groups
+    }
   },
   created () {
     this.applyPageStyle()
@@ -232,6 +253,9 @@ export default {
     formatDate,
     formatINR,
     money (v) { return Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
+    bundleText (l) {
+      return l.bundle_codes.length === 1 ? `Bundle ${l.bundle_codes[0]}` : `Bundles ${l.bundle_codes.join(', ')}`
+    },
     discount (l) {
       const d = Number(l.discount_amount) + Number(l.bill_discount_share)
       return d ? this.money(d) : ''
@@ -253,6 +277,11 @@ export default {
       try {
         const { data } = await api.get(`/invoices/${this.$route.params.id}`)
         this.inv = data.data
+        // No size chosen: use the business default (Business settings → bill print size).
+        if (!this.$route.query.format && data.data.print_format === 'thermal' && this.format !== 'thermal') {
+          this.format = 'thermal'
+          this.applyPageStyle()
+        }
         // Browsers use the title as the PDF file name.
         document.title = `${this.inv.number || 'Draft'} ${this.inv.customer?.name || ''}`.trim()
       } catch (err) {

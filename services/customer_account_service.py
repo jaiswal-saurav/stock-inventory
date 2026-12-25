@@ -6,6 +6,11 @@ credit entries (receipt, credit note, opening advance, cancelled bill). After ev
 service keeps, per customer: no open bill while an unallocated credit exists, matching oldest
 bill first unless the user chose bills. A cancelled bill's own cancel entry is allocated to it
 in full, so it never becomes an advance.
+
+Editing a confirmed bill (decision Q18, same number): the bill's ledger entry is closed by an
+`invoice_revision` credit of the same amount and a new `invoice` entry is posted for the new total;
+money that was on the old entry moves to the new one first. Only the latest `invoice` entry of a
+bill is live (invoice_entry, bills, amount paid).
 """
 from decimal import Decimal
 
@@ -26,7 +31,7 @@ from .sequences import next_number
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
 BILL_TYPES = ("invoice", "opening", "refund")                         # debit entries that get settled
-CREDIT_TYPES = ("payment", "credit_note", "opening", "invoice_cancel")  # credit entries that settle them
+CREDIT_TYPES = ("payment", "credit_note", "opening", "invoice_cancel", "invoice_revision")  # entries that settle them
 
 
 def _q(value):
@@ -41,15 +46,24 @@ def _allocated(column):
             .correlate(CustomerLedgerEntry).scalar_subquery())
 
 
+def _superseded(e):
+    """True for an invoice entry replaced by a later one of the same bill (the bill was edited)."""
+    later = db.aliased(CustomerLedgerEntry)
+    return (db.select(later.id).where(later.reference_type == "invoice", later.reference_id == e.reference_id,
+                                      later.entry_type == "invoice", later.id > e.id)
+            .correlate(e).exists())
+
+
 def bills_select(business_id, customer_id=None):
-    """Bills with paid and outstanding amounts and the due date."""
+    """Bills with paid and outstanding amounts and the due date (an edited bill appears once, as it is now)."""
     paid = _allocated(CustomerAllocation.bill_entry_id)
     e = CustomerLedgerEntry
     stmt = (db.select(e.id, e.customer_id, e.entry_date, e.due_date, e.entry_type, e.reference_type, e.reference_id,
                       e.reference_no, e.debit.label("amount"), paid.label("paid"), (e.debit - paid).label("outstanding"),
                       Customer.name.label("customer_name"))
             .join(Customer, Customer.id == e.customer_id)
-            .where(e.business_id == business_id, e.entry_type.in_(BILL_TYPES), e.debit > 0))
+            .where(e.business_id == business_id, e.entry_type.in_(BILL_TYPES), e.debit > 0,
+                   ~((e.entry_type == "invoice") & _superseded(e))))
     if customer_id is not None:
         stmt = stmt.where(e.customer_id == customer_id)
     return stmt
@@ -167,10 +181,11 @@ def unallocated_total(business_id, customer_id):
 def refresh_invoice_payments(business_id, customer_id):
     """Copy settled amounts onto the customer's bills (amount_paid, payment_status)."""
     e = CustomerLedgerEntry
+    latest = (db.select(func.max(e.id)).where(e.reference_type == "invoice", e.entry_type == "invoice",
+                                             e.reference_id == Invoice.id)
+              .correlate(Invoice).scalar_subquery())
     settled = (db.select(func.coalesce(func.sum(CustomerAllocation.amount), 0))
-               .join(e, e.id == CustomerAllocation.bill_entry_id)
-               .where(e.reference_type == "invoice", e.entry_type == "invoice", e.reference_id == Invoice.id,
-                      CustomerAllocation.voided_at.is_(None))
+               .where(CustomerAllocation.bill_entry_id == latest, CustomerAllocation.voided_at.is_(None))
                .correlate(Invoice).scalar_subquery())
     open_bills = Invoice.order_status.in_(("confirmed", "processing", "completed"))
     db.session.execute(db.update(Invoice).where(Invoice.business_id == business_id, Invoice.customer_id == customer_id,
@@ -209,19 +224,22 @@ def post_opening(customer, actor, entry_date):
 
 
 def invoice_entry(invoice):
+    """The bill's live ledger entry (the latest one: an edited bill has one per version)."""
     return db.session.execute(db.select(CustomerLedgerEntry).where(
         CustomerLedgerEntry.reference_type == "invoice", CustomerLedgerEntry.reference_id == invoice.id,
-        CustomerLedgerEntry.entry_type == "invoice")).scalar_one_or_none()
+        CustomerLedgerEntry.entry_type == "invoice").order_by(CustomerLedgerEntry.id.desc()).limit(1)
+    ).scalar_one_or_none()
 
 
-def post_invoice(invoice, actor):
+def post_invoice(invoice, actor, version=None):
     """A confirmed bill is money owed from its bill date. Any advance is used on it at once."""
     label = "Estimate" if invoice.doc_type == "estimate" else "Bill"
+    suffix = f" (version {version})" if version else ""
     entry = CustomerLedgerEntry(
         business_id=invoice.business_id, customer_id=invoice.customer_id, entry_date=invoice.invoice_date,
         due_date=invoice.due_date, entry_type="invoice", reference_type="invoice", reference_id=invoice.id,
         reference_no=invoice.number, debit=invoice.total, credit=ZERO,
-        narration=f"{label} {invoice.number}", created_by_id=actor.id)
+        narration=f"{label} {invoice.number}{suffix}", created_by_id=actor.id)
     db.session.add(entry)
     db.session.flush()
     return entry
@@ -249,6 +267,37 @@ def cancel_invoice(invoice, actor, reason, replacement=None):
         for cid in dict.fromkeys(freed):
             _apply_credit_to_bill(invoice.business_id, invoice.customer_id, cid, new_bill.id, actor)
     settle(invoice.business_id, invoice.customer_id, actor)
+
+
+def revise_invoice(invoice, actor, reason):
+    """After a confirmed bill was edited (same number): close its old ledger entry with an
+    `invoice_revision` credit, post the new total, and move the money that was on the old entry to
+    the new one first (when the customer is the same). The rest settles oldest bills / becomes advance.
+    Caller holds the customer locks."""
+    old = invoice_entry(invoice)
+    freed = []
+    if old is not None:
+        freed = [cid for (cid,) in db.session.execute(db.select(CustomerAllocation.credit_entry_id).where(
+            CustomerAllocation.bill_entry_id == old.id, CustomerAllocation.voided_at.is_(None))
+            .order_by(CustomerAllocation.id)).all()]
+        _void(CustomerAllocation.bill_entry_id == old.id)
+        closing = CustomerLedgerEntry(
+            business_id=invoice.business_id, customer_id=old.customer_id,
+            entry_date=business_today(invoice.business_id), entry_type="invoice_revision",
+            reference_type="invoice", reference_id=invoice.id, reference_no=invoice.number, debit=ZERO,
+            credit=old.debit, narration=f"{invoice.number} edited (version {invoice.revision_no}): {reason}"[:255],
+            created_by_id=actor.id)
+        db.session.add(closing)
+        db.session.flush()
+        _add_allocation(invoice.business_id, old.customer_id, old.id, closing.id, old.debit, actor, is_auto=True)
+    new = post_invoice(invoice, actor, version=invoice.revision_no)
+    if old is not None and old.customer_id == invoice.customer_id:
+        for cid in dict.fromkeys(freed):
+            _apply_credit_to_bill(invoice.business_id, invoice.customer_id, cid, new.id, actor)
+    if old is not None and old.customer_id != invoice.customer_id:
+        settle(invoice.business_id, old.customer_id, actor)
+    settle(invoice.business_id, invoice.customer_id, actor)
+    return new
 
 
 def post_credit_note(goods_return, actor):
@@ -289,7 +338,7 @@ def customer_summary(business_id, customer_id):
     totals = db.session.execute(db.select(
         func.coalesce(func.sum(e.debit - e.credit).filter(e.entry_type == "opening"), 0),
         func.coalesce(func.sum(e.debit).filter(e.entry_type == "invoice"), 0)
-        - func.coalesce(func.sum(e.credit).filter(e.entry_type == "invoice_cancel"), 0),
+        - func.coalesce(func.sum(e.credit).filter(e.entry_type.in_(("invoice_cancel", "invoice_revision"))), 0),
         func.coalesce(func.sum(e.credit).filter(e.entry_type == "payment"), 0)
         - func.coalesce(func.sum(e.debit).filter(e.entry_type == "payment_reversal"), 0),
         func.coalesce(func.sum(e.credit).filter(e.entry_type == "credit_note"), 0),
@@ -457,6 +506,9 @@ def payment_detail(payment):
                            if payment.status == "posted" else ZERO)
     data["balance_after"] = customer_balance(payment.business_id, payment.customer_id)
     data["amount_in_words"] = rupees_in_words(payment.amount)
+    from models import BusinessSettings
+    data["print_format"] = db.session.execute(db.select(BusinessSettings.bill_print_format).where(
+        BusinessSettings.business_id == payment.business_id)).scalar_one()
     return data
 
 

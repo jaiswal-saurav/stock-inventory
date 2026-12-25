@@ -16,7 +16,7 @@ BUSINESS_FIELDS = ("name", "legal_name", "phone", "email", "gstin", "address_lin
                    "city", "state", "state_code", "pincode")
 SETTINGS_FIELDS = ("currency", "timezone", "invoice_prefix", "receipt_prefix", "purchase_prefix",
                    "return_prefix", "default_invoice_due_days", "label_layout", "max_staff_discount_percent",
-                   "opening_cash", "cash_start_date")
+                   "opening_cash", "cash_start_date", "bill_print_format")
 
 
 def create_business(*, name, owner_email, owner_password, owner_first_name, owner_last_name=None, **business_fields):

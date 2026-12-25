@@ -1,6 +1,6 @@
 <template>
   <q-page class="tw-p-6 lg:tw-p-8 tw-max-w-[1400px] tw-mx-auto">
-    <PageHeader :subtitle="kind === 'supplier' ? 'Mills and wholesalers you buy from, with what you owe each.' : 'Retailers and shops you sell to.'">
+    <PageHeader :subtitle="SUBTITLES[kind]">
       <template #actions>
         <q-btn v-if="canManage" color="primary" unelevated no-caps icon="add" :label="`Add ${kind}`"
                class="si-btn si-btn-primary" @click="open(null)" />
@@ -8,7 +8,7 @@
     </PageHeader>
 
     <ServerTable ref="table" :endpoint="`/${kind}s`" :columns="columns" :filters="filters" default-sort="name"
-                 search-placeholder="Search name, code, phone, GSTIN, city" :empty-icon="kind === 'supplier' ? 'factory' : 'storefront'"
+                 search-placeholder="Search name, code, phone, GSTIN, city" :empty-icon="ICONS[kind]"
                  :empty-title="`No ${kind}s yet`" :empty-text="`Add your first ${kind} to get started.`">
       <template #body-cell-name="props">
         <q-td :props="props">
@@ -44,7 +44,7 @@
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
           <q-btn flat round dense icon="receipt_long" class="tw-text-slate-500"
-                 :to="{ name: `${kind}-detail`, params: { id: props.row.id } }"><q-tooltip>{{ kind === 'supplier' ? 'Account & history' : 'Purchase history' }}</q-tooltip></q-btn>
+                 :to="{ name: `${kind}-detail`, params: { id: props.row.id } }"><q-tooltip>{{ kind === 'customer' ? 'Purchase history' : 'Account & history' }}</q-tooltip></q-btn>
           <q-btn v-if="canManage" flat round dense icon="edit" class="tw-text-slate-500" @click="open(props.row)"><q-tooltip>Edit</q-tooltip></q-btn>
         </q-td>
       </template>
@@ -64,26 +64,36 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import PartyFormDialog from './PartyFormDialog.vue'
 
+const SUBTITLES = {
+  supplier: 'Mills and wholesalers you buy from, with what you owe each.',
+  customer: 'Retailers and shops you sell to.',
+  agent: 'Agents (brokers) you buy through, their commission % and the commission you owe them.'
+}
+const ICONS = { supplier: 'factory', customer: 'storefront', agent: 'handshake' }
+const LABELS = { supplier: 'Supplier', customer: 'Customer', agent: 'Agent' }
+
 export default {
   name: 'PartyListPage',
   components: { PageHeader, ServerTable, StatusBadge, UserAvatar, PartyFormDialog },
   props: { kind: { type: String, required: true } },
   data () {
-    return { dialog: false, editing: null }
+    return { dialog: false, editing: null, SUBTITLES, ICONS }
   },
   computed: {
     ...mapStores(useAuthStore),
-    canManage () { return this.authStore.can(`${this.kind}s.manage`) },
+    // Agents share the supplier permissions.
+    canManage () { return this.authStore.can(this.kind === 'customer' ? 'customers.manage' : 'suppliers.manage') },
     // Amounts owed are shown only to roles with supplier ledger access (the API omits them otherwise).
-    showBalance () { return this.kind === 'supplier' && this.authStore.can('supplier_ledger.view') },
+    showBalance () { return this.kind !== 'customer' && this.authStore.can('supplier_ledger.view') },
     columns () {
       const cols = [
-        { name: 'name', label: this.kind === 'supplier' ? 'Supplier' : 'Customer', field: 'name', align: 'left', sortable: true },
+        { name: 'name', label: LABELS[this.kind], field: 'name', align: 'left', sortable: true },
         { name: 'phone', label: 'Phone', field: 'phone', align: 'left', format: v => v || '—' },
         { name: 'city', label: 'City', field: 'city', align: 'left', sortable: true, format: v => v || '—' },
         { name: 'gstin', label: 'GSTIN / state', field: 'gstin', align: 'left' }
       ]
-      if (this.showBalance) cols.push({ name: 'balance', label: 'We owe', field: 'balance', align: 'right', sortable: true })
+      if (this.kind === 'agent') cols.push({ name: 'commission_percent', label: 'Commission', field: 'commission_percent', align: 'right', format: v => `${Number(v)}%` })
+      if (this.showBalance) cols.push({ name: 'balance', label: this.kind === 'agent' ? 'Commission due' : 'We owe', field: 'balance', align: 'right', sortable: true })
       if (this.kind === 'customer') cols.push({ name: 'credit_limit', label: 'Credit limit', field: 'credit_limit', align: 'right', format: v => (v ? formatINR(v) : '—') })
       cols.push({ name: 'is_active', label: 'Status', field: 'is_active', align: 'left', sortable: true })
       cols.push({ name: 'actions', label: '', field: 'id', align: 'right' })

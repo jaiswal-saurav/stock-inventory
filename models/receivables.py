@@ -11,7 +11,8 @@ Mirrors the supplier side (models.purchasing) with the signs turned round:
 from .base import BaseModel, BusinessScopedMixin, db, utcnow
 from .sales import money
 
-CUSTOMER_ENTRY_TYPES = ("opening", "invoice", "invoice_cancel", "payment", "payment_reversal", "credit_note", "refund")
+CUSTOMER_ENTRY_TYPES = ("opening", "invoice", "invoice_cancel", "invoice_revision", "payment", "payment_reversal",
+                        "credit_note", "refund")
 
 
 class CustomerLedgerEntry(BusinessScopedMixin, db.Model):

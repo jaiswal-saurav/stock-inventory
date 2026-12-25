@@ -96,6 +96,11 @@ class Invoice(BusinessScopedMixin, BaseModel):
     notes = db.Column(db.Text)
     replaces_invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id", ondelete="RESTRICT"), index=True)
     cancel_reason = db.Column(db.String(255))
+    # Edited after confirmation with the same number (decision Q18): 1 = never edited.
+    # The draft that edits it carries replaces_invoice_id; earlier versions are in invoice_revisions.
+    revision_no = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    revised_at = db.Column(db.DateTime(timezone=True))
+    revised_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
 
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
     confirmed_at = db.Column(db.DateTime(timezone=True))
@@ -115,6 +120,7 @@ class Invoice(BusinessScopedMixin, BaseModel):
     cancelled_by = db.relationship("User", foreign_keys=[cancelled_by_id])
     override_by = db.relationship("User", foreign_keys=[override_by_id])
     credit_override_by = db.relationship("User", foreign_keys=[credit_override_by_id])
+    revised_by = db.relationship("User", foreign_keys=[revised_by_id])
 
 
 class InvoiceLine(BusinessScopedMixin, BaseModel):
@@ -168,7 +174,7 @@ class InvoiceEvent(BusinessScopedMixin, db.Model):
 
     __tablename__ = "invoice_events"
     __table_args__ = (
-        db.CheckConstraint("kind IN ('order', 'delivery')", name="kind_valid"),
+        db.CheckConstraint("kind IN ('order', 'delivery', 'edit')", name="kind_valid"),
         db.Index("ix_invoice_events_invoice", "invoice_id", "id"),
     )
 
@@ -180,6 +186,29 @@ class InvoiceEvent(BusinessScopedMixin, db.Model):
     to_status = db.Column(db.String(20), nullable=False)
     note = db.Column(db.String(255))
     details = db.Column(db.JSON)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    created_by = db.relationship("User")
+
+
+class InvoiceRevision(BusinessScopedMixin, db.Model):
+    """Append-only (a database trigger blocks UPDATE/DELETE): the bill as it was before an edit.
+    revision_no is the version that was replaced (1 = the bill as first confirmed)."""
+
+    __tablename__ = "invoice_revisions"
+    __table_args__ = (
+        db.UniqueConstraint("invoice_id", "revision_no", name="uq_invoice_revisions_invoice_revision"),
+    )
+
+    id = db.Column(db.BigInteger, primary_key=True)
+    business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id", ondelete="RESTRICT"), nullable=False, index=True)
+    revision_no = db.Column(db.Integer, nullable=False)
+    snapshot = db.Column(db.JSON, nullable=False)     # header, customer, lines and totals of that version
+    total_before = db.Column(db.Numeric(14, 2), nullable=False)
+    total_after = db.Column(db.Numeric(14, 2), nullable=False)
+    reason = db.Column(db.String(255), nullable=False)
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 

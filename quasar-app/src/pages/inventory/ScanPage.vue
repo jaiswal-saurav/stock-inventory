@@ -1,6 +1,6 @@
 <template>
   <q-page class="tw-p-6 lg:tw-p-8 tw-max-w-[1200px] tw-mx-auto">
-    <PageHeader subtitle="Scan a bundle's QR label with the USB scanner, or type a bundle code such as B-00012." />
+    <PageHeader subtitle="Scan a bundle or design QR label with the USB scanner, or type a bundle code such as B-00012." />
 
     <div class="si-card tw-p-6 tw-mb-6">
       <form class="tw-flex tw-gap-3" @submit.prevent="lookup">
@@ -28,6 +28,13 @@
                :label="`Open ${problem.bundleCode}`" :to="{ name: 'bundle-detail', params: { id: problem.bundleId } }" />
       </div>
     </div>
+
+    <DesignCard v-if="design" :design="design" class="tw-mb-6 si-scan-result">
+      <template #actions>
+        <q-btn v-if="canPrint" outline no-caps color="primary" class="si-btn" icon="print" label="Print design label"
+               :to="{ name: 'print-labels', query: { designs: String(design.id) } }" />
+      </template>
+    </DesignCard>
 
     <div v-if="bundle" class="si-card tw-overflow-hidden tw-mb-6 si-scan-result">
       <div class="tw-p-6 tw-grid tw-gap-6 md:tw-grid-cols-[1fr_auto] tw-items-start">
@@ -86,7 +93,8 @@
         <q-btn flat dense no-caps class="si-btn tw-text-slate-500" label="Clear" @click="history = []" />
       </div>
       <q-list separator>
-        <q-item v-for="h in history" :key="h.at" clickable :to="{ name: 'bundle-detail', params: { id: h.id } }">
+        <q-item v-for="h in history" :key="h.at" clickable :to="h.design ? undefined : { name: 'bundle-detail', params: { id: h.id } }"
+                @click="h.design && reopen(h)">
           <q-item-section avatar><q-icon name="qr_code_2" class="tw-text-slate-500" /></q-item-section>
           <q-item-section>
             <q-item-label class="tw-font-mono tw-font-semibold">{{ h.code }}</q-item-label>
@@ -111,6 +119,7 @@ import { api } from '@/boot/axios'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import SplitBundleDialog from './SplitBundleDialog.vue'
+import DesignCard from './DesignCard.vue'
 import { BUNDLE_STATUS } from './bundleStatus'
 import { formatINR } from '@/utils/format'
 
@@ -118,10 +127,10 @@ const CODE_RE = /^B-\d{1,10}$/i
 
 export default {
   name: 'ScanPage',
-  components: { PageHeader, StatusBadge, SplitBundleDialog },
+  components: { PageHeader, StatusBadge, SplitBundleDialog, DesignCard },
 
   data () {
-    return { query: '', loading: false, bundle: null, problem: null, history: [], splitOpen: false, refocusTimer: null }
+    return { query: '', loading: false, bundle: null, design: null, problem: null, history: [], splitOpen: false, refocusTimer: null }
   },
 
   computed: {
@@ -156,7 +165,17 @@ export default {
       this.loading = true
       this.problem = null
       try {
-        const bundle = CODE_RE.test(raw) ? await this.byCode(raw.toUpperCase()) : await this.byToken(raw)
+        const found = CODE_RE.test(raw) ? await this.byCode(raw.toUpperCase()) : await this.byToken(raw)
+        this.design = null
+        if (found && found.kind === 'design') {
+          this.bundle = null
+          this.design = found
+          this.history.unshift({ id: found.id, design: found, code: `Design ${found.design_code}`,
+            product: found.supplier.name, pieces: found.available_pieces, at: Date.now() })
+          this.history = this.history.slice(0, 15)
+          return
+        }
+        const bundle = found
         if (bundle) {
           this.bundle = bundle
           this.history.unshift({ id: bundle.id, code: bundle.code, product: bundle.product.name, pieces: bundle.pieces_available, at: Date.now() })
@@ -164,6 +183,7 @@ export default {
         }
       } catch (err) {
         this.bundle = null
+        this.design = null
         if (err.status === 410) {
           this.problem = { kind: 'replaced', title: 'Old label: this QR was replaced', message: err.message,
             bundleId: err.details?.bundle_id, bundleCode: err.details?.bundle_code }
@@ -178,6 +198,7 @@ export default {
         this.$refs.input?.focus()
       }
     },
+    reopen (h) { this.bundle = null; this.design = h.design },
     async byToken (token) {
       const { data } = await api.get(`/scan/${encodeURIComponent(token)}`)
       return data.data

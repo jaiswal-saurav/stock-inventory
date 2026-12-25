@@ -19,6 +19,8 @@ FIXED_PREFIXES = {
     "customer": "C-",
     "bundle": "B-",
     "supplier_payment": "SP-",
+    "agent": "AG-",
+    "agent_payment": "AP-",
     "stock_adjustment": "ADJ-",
     "stock_count": "SC-",
     "estimate": "EST-",  # estimates are not tax invoices, so they have their own series

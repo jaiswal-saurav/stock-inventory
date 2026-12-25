@@ -130,6 +130,11 @@ export default {
       try {
         const { data } = await api.get(`/payments/${this.$route.params.id}`)
         this.p = data.data
+        // No size chosen: use the business default (Business settings → bill print size).
+        if (!this.$route.query.format && data.data.print_format === 'thermal' && this.format !== 'thermal') {
+          this.format = 'thermal'
+          this.applyPageStyle()
+        }
         document.title = `Receipt ${this.p.number} ${this.p.customer.name}`
       } catch (err) { notifyError(err) }
     },

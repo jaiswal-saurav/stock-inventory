@@ -17,6 +17,7 @@ class Purchase(BusinessScopedMixin, BaseModel):
     __table_args__ = (
         db.UniqueConstraint("business_id", "number", name="uq_purchases_business_id_number"),
         db.CheckConstraint("status IN ('draft', 'posted', 'cancelled')", name="status_valid"),
+        db.CheckConstraint("commission_percent >= 0 AND commission_percent <= 100", name="commission_percent_range"),
         db.CheckConstraint("round_off > -1 AND round_off < 1", name="round_off_range"),
         # The same supplier bill can't be entered twice.
         db.Index("uq_purchases_supplier_bill", "business_id", "supplier_id", "supplier_invoice_no", unique=True,
@@ -39,11 +40,16 @@ class Purchase(BusinessScopedMixin, BaseModel):
     round_off = db.Column(db.Numeric(4, 2), nullable=False, default=ZERO)
     total = money()
     notes = db.Column(db.Text)
+    # Bought through an agent (decision Q19): commission % of the value before GST, owed to the agent.
+    agent_id = db.Column(db.Integer, db.ForeignKey("agents.id", ondelete="RESTRICT"), index=True)
+    commission_percent = db.Column(db.Numeric(5, 2), nullable=False, default=ZERO, server_default="0")
+    commission_amount = money(server_default="0")
     created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
     posted_at = db.Column(db.DateTime(timezone=True))
     posted_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
 
     supplier = db.relationship("Supplier", lazy="joined")
+    agent = db.relationship("Agent", lazy="joined")
     lines = db.relationship("PurchaseLine", back_populates="purchase", order_by="PurchaseLine.line_no",
                             cascade="all, delete-orphan", lazy="selectin")
     created_by = db.relationship("User", foreign_keys=[created_by_id])

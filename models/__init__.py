@@ -10,7 +10,9 @@ from .payments import DEFAULT_PAYMENT_METHODS, PAYMENT_KINDS, PaymentMethod  # n
 from .purchasing import Purchase, PurchaseLine, SupplierAllocation, SupplierLedgerEntry, SupplierPayment  # noqa: F401
 from .sales import (  # noqa: F401
     DELIVERY_METHODS, DELIVERY_STATUSES, DOC_TYPES, ORDER_STATUSES, PAYMENT_STATUSES, Invoice, InvoiceEvent, InvoiceLine,
+    InvoiceRevision,
 )
+from .agents import AGENT_ENTRY_TYPES, Agent, AgentLedgerEntry, AgentPayment  # noqa: F401
 from .receivables import (  # noqa: F401
     CUSTOMER_ENTRY_TYPES, CustomerAllocation, CustomerLedgerEntry, CustomerPayment, CustomerRefund,
 )
@@ -20,7 +22,7 @@ from .cash import (  # noqa: F401
 )
 from .inventory import (  # noqa: F401
     ADJUSTMENT_ACTIONS, ADJUSTMENT_STATUSES, BUCKET_COLUMNS, BUNDLE_STATUSES, LABEL_LAYOUTS, ON_HAND_BUCKETS,
-    OPEN_BUNDLE_STATUSES, RESERVATION_STATUSES, STOCK_BUCKETS, Bundle, BundleQrCode, QrPrintLog, StockAdjustment,
+    OPEN_BUNDLE_STATUSES, RESERVATION_STATUSES, STOCK_BUCKETS, Bundle, BundleQrCode, DesignQr, QrPrintLog, StockAdjustment,
     StockCount, StockCountLine, StockMovement, StockReservation,
 )
 
@@ -29,6 +31,14 @@ Supplier.balance = column_property(
     select(func.coalesce(func.sum(SupplierLedgerEntry.credit - SupplierLedgerEntry.debit), 0))
     .where(SupplierLedgerEntry.supplier_id == Supplier.id)
     .correlate_except(SupplierLedgerEntry)
+    .scalar_subquery(),
+    deferred=True,
+)
+
+Agent.balance = column_property(
+    select(func.coalesce(func.sum(AgentLedgerEntry.credit - AgentLedgerEntry.debit), 0))
+    .where(AgentLedgerEntry.agent_id == Agent.id)
+    .correlate_except(AgentLedgerEntry)
     .scalar_subquery(),
     deferred=True,
 )

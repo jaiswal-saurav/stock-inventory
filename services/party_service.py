@@ -1,7 +1,7 @@
-"""Suppliers and customers (shared rules)."""
+"""Suppliers, customers and agents (shared rules)."""
 from decimal import Decimal
 
-from models import Customer, Supplier, SupplierLedgerEntry, db
+from models import Agent, AgentLedgerEntry, Customer, Supplier, SupplierLedgerEntry, db
 from utils.http import Conflict, NotFound, ValidationError
 
 from . import audit
@@ -15,6 +15,8 @@ COMMON_FIELDS = ("code", "name", "contact_person", "phone", "alt_phone", "email"
 KINDS = {
     "supplier": {"model": Supplier, "label": "Supplier", "fields": COMMON_FIELDS},
     "customer": {"model": Customer, "label": "Customer", "fields": COMMON_FIELDS + ("credit_limit",)},
+    # Agents (brokers) the shop buys through; commission is owed to them (decision Q19).
+    "agent": {"model": Agent, "label": "Agent", "fields": COMMON_FIELDS + ("commission_percent",)},
 }
 
 
@@ -67,6 +69,13 @@ def create_party(kind, business_id, actor, data):
         db.session.add(SupplierLedgerEntry(
             business_id=business_id, supplier_id=party.id, entry_date=data.get("opening_date") or business_today(business_id),
             entry_type="opening", reference_type="supplier", reference_id=party.id,
+            credit=amount if amount > 0 else 0, debit=-amount if amount < 0 else 0,
+            narration="Opening balance", created_by_id=actor.id))
+    if kind == "agent" and party.opening_balance != 0:
+        amount = party.opening_balance
+        db.session.add(AgentLedgerEntry(
+            business_id=business_id, agent_id=party.id, entry_date=data.get("opening_date") or business_today(business_id),
+            entry_type="opening", reference_type="agent", reference_id=party.id,
             credit=amount if amount > 0 else 0, debit=-amount if amount < 0 else 0,
             narration="Opening balance", created_by_id=actor.id))
     if kind == "customer" and party.opening_balance != 0:

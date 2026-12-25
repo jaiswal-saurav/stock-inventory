@@ -1,5 +1,5 @@
 """Phase 5: bills (tax invoices and estimates), price limits, stock reservation on confirm, dispatch,
-cancel, amend before dispatch, delivery tracking."""
+cancel, editing a confirmed bill (same number), delivery tracking."""
 import threading
 
 import pytest
@@ -185,48 +185,78 @@ def test_drafts_can_be_deleted_not_cancelled(billing, owner_client):
     assert owner_client.get(f"/api/v1/invoices/{inv['id']}").status_code == 404
 
 
-# --- amend before dispatch --------------------------------------------------------------------
+# --- editing a confirmed bill (decision Q18: same number) ----------------------------------
 
-def test_manager_amends_before_dispatch(app, billing, owner_client):
+def _save_edit(client, draft_id, reason="Wrong pieces", expect=200):
+    res = client.post(f"/api/v1/invoices/{draft_id}/confirm", json={"edit_reason": reason} if reason else None)
+    assert res.status_code == expect, res.get_json()
+    return res.get_json().get("data") or res.get_json()
+
+
+def test_manager_edits_before_dispatch_keeping_the_number(app, billing, owner_client):
     _add_user(owner_client, "manager@a.test", "Manager")
     manager = _client(app, "manager@a.test")
     b1, b2 = billing["bundles"][:2]
     original = _confirm(owner_client, _bill(owner_client, billing["local"], [{"bundle_id": b1, "pieces": 3}])["id"])
-    assert billing["staff"].post(f"/api/v1/invoices/{original['id']}/amend").status_code == 403
+    assert billing["staff"].post(f"/api/v1/invoices/{original['id']}/edit").status_code == 403
 
-    res = manager.post(f"/api/v1/invoices/{original['id']}/amend")
+    res = manager.post(f"/api/v1/invoices/{original['id']}/edit")
     assert res.status_code == 201, res.get_json()
     draft = res.get_json()["data"]
     assert draft["replaces_number"] == "INV-00001" and draft["order_status"] == "draft"
-    assert manager.post(f"/api/v1/invoices/{original['id']}/amend").get_json()["error"]["code"] == "amendment_open"
+    assert draft["editing"]["number"] == "INV-00001" and draft["editing"]["dispatched"] is False
+    assert manager.post(f"/api/v1/invoices/{original['id']}/edit").get_json()["error"]["code"] == "edit_open"
+    assert manager.patch(f"/api/v1/invoices/{draft['id']}", json={"doc_type": "estimate"}).status_code == 400
 
-    # The original still holds its 3 pieces, which the amendment may take over (3 + 7 available).
+    # The bill still holds its 3 pieces, which the edit may keep (3 + 7 available).
     res = manager.patch(f"/api/v1/invoices/{draft['id']}",
                         json={"lines": [{"bundle_id": b1, "pieces": 10}, {"bundle_id": b2, "pieces": 2}]})
     assert res.status_code == 200, res.get_json()
     assert _detail(owner_client, b1)["pieces_reserved"] == 3
 
-    new = _confirm(manager, draft["id"])
-    assert new["number"] == "INV-00002" and new["replaces_number"] == "INV-00001"
-    old = owner_client.get(f"/api/v1/invoices/{original['id']}").get_json()["data"]
-    assert (old["order_status"], old["cancel_reason"]) == ("cancelled", "Replaced by INV-00002")
-    assert old["replaced_by"]["number"] == "INV-00002"
+    assert _save_edit(manager, draft["id"], reason=None, expect=400)["error"]["details"]["edit_reason"]
+    saved = _save_edit(manager, draft["id"])
+    assert saved["id"] == original["id"] and saved["number"] == "INV-00001" and saved["revision_no"] == 2
+    assert saved["order_status"] == "confirmed" and len(saved["lines"]) == 2
+    assert [r["revision_no"] for r in saved["revisions"]] == [1]
+    assert owner_client.get(f"/api/v1/invoices/{draft['id']}").status_code == 404
     assert (_detail(owner_client, b1)["pieces_reserved"], _detail(owner_client, b2)["pieces_reserved"]) == (10, 2)
-
-    # After dispatch: no more amendments or cancellation.
-    assert manager.post(f"/api/v1/invoices/{new['id']}/dispatch",
-                        json={"delivery_method": "transport", "transporter": "VRL"}).status_code == 200
-    assert manager.post(f"/api/v1/invoices/{new['id']}/amend").status_code == 409
+    v1 = owner_client.get(f"/api/v1/invoices/{original['id']}/revisions/1").get_json()["data"]
+    assert v1["reason"] == "Wrong pieces" and v1["snapshot"]["total"] == original["total"]
+    assert [line["pieces"] for line in v1["snapshot"]["lines"]] == [3]
+    assert any(e["kind"] == "edit" for e in saved["events"])
+    # The next number is still free: no new bill was issued.
+    nxt = _confirm(owner_client, _bill(owner_client, billing["local"], [{"bundle_id": b2, "pieces": 1}])["id"])
+    assert nxt["number"] == "INV-00002"
     _reconciles(owner_client)
 
 
-def test_abandoned_amendment_leaves_original_intact(billing, owner_client):
+def test_edit_after_dispatch_moves_sold_pieces(app, billing, owner_client):
+    b1, b2 = billing["bundles"][:2]
+    inv = _confirm(owner_client, _bill(owner_client, billing["local"], [{"bundle_id": b1, "pieces": 5},
+                                                                          {"bundle_id": b2, "pieces": 4}])["id"])
+    assert owner_client.post(f"/api/v1/invoices/{inv['id']}/dispatch",
+                             json={"delivery_method": "transport", "transporter": "VRL"}).status_code == 200
+    draft = owner_client.post(f"/api/v1/invoices/{inv['id']}/edit").get_json()["data"]
+    assert draft["editing"]["dispatched"] is True
+    res = owner_client.patch(f"/api/v1/invoices/{draft['id']}", json={"lines": [{"bundle_id": b1, "pieces": 7}]})
+    assert res.status_code == 200, res.get_json()
+    saved = _save_edit(owner_client, draft["id"], "Two more pieces went, one bundle was not sent")
+    assert saved["delivery_status"] == "dispatched" and [l["pieces"] for l in saved["lines"]] == [7]
+    one, two = _detail(owner_client, b1), _detail(owner_client, b2)
+    assert (one["pieces_sold"], one["pieces_available"]) == (7, 3)
+    assert (two["pieces_sold"], two["pieces_available"]) == (0, 10)
+    _reconciles(owner_client)
+
+
+def test_abandoned_edit_leaves_bill_intact(billing, owner_client):
     b1 = billing["bundles"][0]
     original = _confirm(owner_client, _bill(owner_client, billing["local"], [{"bundle_id": b1, "pieces": 3}])["id"])
-    draft = owner_client.post(f"/api/v1/invoices/{original['id']}/amend").get_json()["data"]
+    draft = owner_client.post(f"/api/v1/invoices/{original['id']}/edit").get_json()["data"]
     assert owner_client.delete(f"/api/v1/invoices/{draft['id']}").status_code == 204
     again = owner_client.get(f"/api/v1/invoices/{original['id']}").get_json()["data"]
-    assert again["order_status"] == "confirmed" and _detail(owner_client, b1)["pieces_reserved"] == 3
+    assert again["order_status"] == "confirmed" and again["revision_no"] == 1
+    assert _detail(owner_client, b1)["pieces_reserved"] == 3
 
 
 # --- orders and delivery ------------------------------------------------------------------------

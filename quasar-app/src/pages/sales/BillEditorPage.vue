@@ -9,36 +9,48 @@
       <PageHeader :title="pageTitle" :subtitle="pageSubtitle">
         <template #actions>
           <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Bills" :to="{ name: 'invoices' }" />
-          <q-btn v-if="invoice" flat no-caps color="negative" class="si-btn" icon="delete_outline" label="Delete draft" @click="removeDraft" />
+          <q-btn v-if="invoice" flat no-caps color="negative" class="si-btn" icon="delete_outline"
+                 :label="editing ? 'Discard changes' : 'Delete draft'" @click="removeDraft" />
           <q-btn outline no-caps color="primary" class="si-btn" icon="save" label="Save draft" :loading="saving" @click="save()">
             <q-tooltip>Ctrl + S</q-tooltip>
           </q-btn>
           <q-btn v-if="canConfirm" unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="task_alt"
-                 :label="form.doc_type === 'estimate' ? 'Confirm estimate' : 'Confirm bill'" :loading="confirming" @click="askConfirm">
+                 :label="editing ? `Save changes to ${editing.number}` : form.doc_type === 'estimate' ? 'Confirm estimate' : 'Confirm bill'"
+                 :loading="confirming" @click="askConfirm">
             <q-tooltip>F9</q-tooltip>
           </q-btn>
         </template>
       </PageHeader>
 
-      <div v-if="invoice && invoice.replaces_number"
-           class="tw-mb-4 tw-flex tw-items-center tw-gap-3 tw-rounded-card tw-bg-amber-50 tw-ring-1 tw-ring-amber-600/20 tw-px-5 tw-py-3 tw-text-sm tw-text-amber-900">
-        <q-icon name="edit_note" size="22px" />
-        <span>Amending <b class="tw-font-mono">{{ invoice.replaces_number }}</b>. Confirming this bill cancels
-          {{ invoice.replaces_number }} and gives the new bill its own number. Until then {{ invoice.replaces_number }} stays valid.</span>
+      <div v-if="editing" class="tw-mb-4 tw-grid tw-gap-2">
+        <div class="tw-flex tw-items-start tw-gap-3 tw-rounded-card tw-bg-amber-50 tw-ring-1 tw-ring-amber-600/20 tw-px-5 tw-py-3 tw-text-sm tw-text-amber-900">
+          <q-icon name="edit_note" size="22px" />
+          <span>Editing <b class="tw-font-mono">{{ editing.number }}</b> (version {{ editing.revision_no }}, {{ formatINR(editing.total) }}).
+            Saving keeps the number and keeps this version in the bill's history. Stock and the customer's account change by
+            the difference. Until you save, {{ editing.number }} stays as it is.
+            <template v-if="editing.dispatched"> The goods have left: added pieces leave stock now, removed pieces come back into stock.</template>
+          </span>
+        </div>
+        <div v-if="pastMonth" class="tw-flex tw-items-start tw-gap-3 tw-rounded-card tw-bg-red-50 tw-ring-1 tw-ring-red-600/20 tw-px-5 tw-py-3 tw-text-sm tw-text-red-900">
+          <q-icon name="warning" size="22px" />
+          <span>This bill is from <b>{{ billMonth }}</b>. If that month's GST return is already filed, the change also has to be
+            reported in the next return. Check with your accountant.</span>
+        </div>
       </div>
 
       <!-- Scan bar -->
       <section class="si-card tw-p-4 tw-mb-4 si-scan-card">
         <form class="tw-flex tw-gap-3" @submit.prevent="scan">
           <q-input ref="scan" v-model="query" class="si-field si-scan-input tw-flex-1" outlined autofocus
-                   placeholder="Scan a bundle QR or type its code (B-00012)…" :loading="scanning"
+                   placeholder="Scan a design or bundle QR, or type a bundle code (B-00012)…" :loading="scanning"
                    input-class="tw-font-mono tw-text-lg" @blur="refocusSoon">
             <template #prepend><q-icon name="qr_code_scanner" size="30px" class="tw-text-brand-600" /></template>
           </q-input>
           <q-btn type="submit" unelevated no-caps color="primary" class="si-btn si-btn-primary tw-px-6" icon="add_shopping_cart" label="Add" />
         </form>
         <div class="tw-text-xs si-muted tw-mt-2">
-          Each scan adds the whole bundle; change pieces on the line to sell part of it.
+          A design QR asks for the colour and pieces and takes them from the oldest bundles first.
+          A bundle QR adds the whole bundle; change pieces on the line to sell part of it.
           <b>F2</b> scan · <b>Ctrl+S</b> save · <b>F9</b> confirm.
         </div>
         <div v-if="scanProblem" class="tw-mt-3 tw-flex tw-items-center tw-gap-2 tw-rounded-xl tw-bg-red-50 tw-ring-1 tw-ring-red-600/20 tw-px-3 tw-py-2 tw-text-sm tw-text-red-800">
@@ -53,6 +65,7 @@
             <div class="tw-flex tw-flex-wrap tw-items-center tw-justify-between tw-gap-3 tw-mb-3">
               <div class="si-section-title">Customer &amp; bill</div>
               <q-btn-toggle v-model="form.doc_type" no-caps unelevated rounded toggle-color="primary" color="white" text-color="grey-8"
+                            :disable="!!editing"
                             class="si-toggle" :options="[{ label: 'Tax invoice', value: 'tax_invoice' }, { label: 'Estimate (no GST)', value: 'estimate' }]" />
             </div>
             <div class="tw-grid sm:tw-grid-cols-2 lg:tw-grid-cols-4 tw-gap-x-4 tw-gap-y-1">
@@ -117,6 +130,7 @@
                       <q-input v-model.number="line.pieces" class="si-field" outlined dense type="number" min="1" :max="line.can_sell"
                                :error="!!lineError(i, 'pieces')" :error-message="lineError(i, 'pieces')" />
                       <div class="tw-text-[11px] si-muted tw-mt-0.5 tw-pl-1">of {{ line.can_sell }} available</div>
+                      <div v-if="returnedOf(line)" class="tw-text-[11px] tw-text-amber-700 tw-mt-0.5 tw-pl-1">{{ returnedOf(line) }} returned: keep at least {{ returnedOf(line) }}</div>
                     </td>
                     <td class="tw-px-2 tw-py-2">
                       <q-input v-model="line.rate" class="si-field" outlined dense inputmode="decimal" prefix="₹"
@@ -138,7 +152,7 @@
                       <div v-if="form.doc_type !== 'estimate'" class="tw-text-[11px] si-muted">+ GST {{ Number(line.product.gst_rate) }}%</div>
                     </td>
                     <td class="tw-pr-2 tw-py-2">
-                      <q-btn flat round dense icon="close" size="sm" class="tw-text-slate-400" @click="removeLine(i)" />
+                      <q-btn flat round dense icon="close" size="sm" class="tw-text-slate-400" :disable="!!returnedOf(line)" @click="removeLine(i)" />
                     </td>
                   </tr>
                   <tr v-if="!lines.length">
@@ -210,14 +224,24 @@
     <q-dialog v-model="confirmOpen">
       <q-card v-if="pending" class="si-dialog tw-max-w-[94vw]" style="width: 520px">
         <q-card-section>
-          <div class="tw-text-lg tw-font-semibold">Confirm {{ pending.doc_type === 'estimate' ? 'estimate' : 'tax invoice' }}?</div>
-          <div class="tw-text-sm tw-text-slate-600 tw-mt-1">
+          <div v-if="editing" class="tw-text-lg tw-font-semibold">Save changes to {{ editing.number }}?</div>
+          <div v-if="editing" class="tw-text-sm tw-text-slate-600 tw-mt-1">
+            <b>{{ pending.customer.name }}</b> · {{ pending.total_pieces }} pieces · {{ formatINR(editing.total) }} →
+            <b>{{ formatINR(pending.total) }}</b>. The bill keeps its number; version {{ editing.revision_no }} is kept in its history.
+            Money already received stays on the bill; anything more than the new total becomes the customer's advance.
+          </div>
+          <div v-if="!editing" class="tw-text-lg tw-font-semibold">Confirm {{ pending.doc_type === 'estimate' ? 'estimate' : 'tax invoice' }}?</div>
+          <div v-if="!editing" class="tw-text-sm tw-text-slate-600 tw-mt-1">
             <b>{{ pending.customer.name }}</b> · {{ pending.total_pieces }} pieces · <b>{{ formatINR(pending.total) }}</b>.
-            The pieces are reserved for this customer and the bill gets its number. It can't be edited after this.
-            <span v-if="pending.replaces_number"> This also <b>cancels {{ pending.replaces_number }}</b>.</span>
+            The pieces are reserved for this customer and the bill gets its number. After this only the owner or a manager can change it.
           </div>
         </q-card-section>
-        <q-card-section v-if="canTakePayment" class="tw-pt-0">
+        <q-card-section v-if="editing" class="tw-pt-0">
+          <q-input v-model="editReason" class="si-field" outlined dense autofocus label="Reason for the change *"
+                   hint="Kept with the old version, e.g. wrong pieces, wrong rate, wrong customer"
+                   :error="!!confirmErrors.edit_reason" :error-message="confirmErrors.edit_reason" />
+        </q-card-section>
+        <q-card-section v-if="canTakePayment && !editing" class="tw-pt-0">
           <div class="si-eyebrow tw-mb-2">Received now (optional)</div>
           <div class="tw-grid sm:tw-grid-cols-2 tw-gap-x-3">
             <q-input v-model="pay.amount" class="si-field" outlined dense inputmode="decimal" prefix="₹" label="Amount"
@@ -242,7 +266,50 @@
         <q-card-actions align="right" class="tw-px-4 tw-pb-4">
           <q-btn flat no-caps label="Back" color="grey-8" v-close-popup />
           <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" :loading="confirming"
-                 :label="creditBlock && canCreditOverride ? 'Allow and confirm' : 'Confirm'" @click="confirm(pending)" />
+                 :label="creditBlock && canCreditOverride ? 'Allow and confirm' : editing ? 'Save changes' : 'Confirm'" @click="confirm(pending)" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
+
+    <!-- Design QR scanned: choose the colour and pieces; the oldest bundles are used first -->
+    <q-dialog v-model="designOpen" @hide="$refs.scan?.focus()">
+      <q-card v-if="design" class="si-dialog tw-max-w-[94vw]" style="width: 560px">
+        <q-card-section>
+          <div class="tw-text-lg tw-font-semibold">Design {{ design.design_code }}</div>
+          <div class="tw-text-sm si-muted">{{ design.supplier.name }} · oldest bundles are sold first</div>
+        </q-card-section>
+        <q-card-section class="tw-pt-0">
+          <div v-if="!design.colours.length" class="tw-text-sm si-muted">No open bundles of this design.</div>
+          <div v-else-if="design.colours.length > 1" class="tw-mb-3">
+            <div class="si-eyebrow tw-mb-2">Colour</div>
+            <div class="tw-flex tw-flex-wrap tw-gap-2">
+              <q-btn v-for="c in design.colours" :key="c.product.id" no-caps unelevated rounded
+                     :color="pick.product_id === c.product.id ? 'primary' : 'grey-2'"
+                     :text-color="pick.product_id === c.product.id ? 'white' : 'grey-9'"
+                     :label="`${c.product.color || c.product.name} · ${freeOf(c)} pcs`" :disable="!freeOf(c)"
+                     @click="choose(c)" />
+            </div>
+          </div>
+          <template v-if="pickColour">
+            <q-input ref="pickPieces" v-model.number="pick.pieces" class="si-field" outlined dense type="number" min="1"
+                     :max="freeOf(pickColour)" :label="`Pieces of ${pickColour.product.color || pickColour.product.name} *`"
+                     :hint="`${freeOf(pickColour)} available`" :error="!!pickError" :error-message="pickError"
+                     @keyup.enter="addFromDesign" />
+            <div class="tw-mt-2 tw-rounded-xl tw-ring-1 tw-ring-slate-200 tw-divide-y tw-divide-slate-100">
+              <div v-for="row in pickPlan" :key="row.id" class="tw-flex tw-items-center tw-gap-3 tw-px-3 tw-py-2 tw-text-sm">
+                <span class="tw-font-mono tw-font-semibold">{{ row.code }}</span>
+                <span class="si-muted tw-text-xs">{{ formatINR(row.selling_rate_per_piece) }}/pc · {{ row.free }} free</span>
+                <span class="tw-ml-auto tw-font-semibold tw-tabular-nums" :class="row.take ? 'tw-text-emerald-700' : 'tw-text-slate-300'">
+                  {{ row.take ? `${row.take} pcs` : '—' }}
+                </span>
+              </div>
+            </div>
+          </template>
+        </q-card-section>
+        <q-card-actions align="right" class="tw-px-4 tw-pb-4">
+          <q-btn flat no-caps label="Cancel" color="grey-8" v-close-popup />
+          <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="add_shopping_cart" label="Add to bill"
+                 :loading="picking" :disable="!pickColour" @click="addFromDesign" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -279,7 +346,13 @@ export default {
       pay: {},
       creditBlock: null,
       creditReason: '',
+      editReason: '',
       confirmErrors: {},
+      designOpen: false,
+      design: null,
+      pick: { product_id: null, pieces: '' },
+      pickError: '',
+      picking: false,
       scanning: false,
       invoice: null,
       customer: null,
@@ -301,8 +374,32 @@ export default {
     methodOptions () { return useLookupsStore().activePaymentMethods.map(m => ({ label: m.name, value: m.id })) },
     canOverride () { return this.authStore.can('prices.override') },
     limit () { return Number(this.authStore.business?.max_staff_discount_percent ?? 5) },
-    pageTitle () { return this.invoice ? `Draft bill #${this.invoice.id}` : 'New bill' },
-    pageSubtitle () { return 'Draft: stock is reserved only when you confirm.' },
+    editing () { return this.invoice?.editing || null },
+    pageTitle () {
+      if (this.editing) return `Editing bill ${this.editing.number}`
+      return this.invoice ? `Draft bill #${this.invoice.id}` : 'New bill'
+    },
+    pageSubtitle () {
+      if (this.editing) return 'Change pieces, bundles, rates or the customer, then save the changes with a reason.'
+      return 'Draft: stock is reserved only when you confirm.'
+    },
+    billMonth () {
+      if (!this.editing) return ''
+      return new Date(`${this.editing.invoice_date}T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+    },
+    pastMonth () { return !!this.editing && this.editing.invoice_date.slice(0, 7) < today().slice(0, 7) },
+    pickColour () { return this.design?.colours.find(c => c.product.id === this.pick.product_id) || null },
+    /** Same rule as the server: oldest bundle first, skipping pieces already on this bill. */
+    pickPlan () {
+      if (!this.pickColour) return []
+      let left = Number(this.pick.pieces) || 0
+      return this.pickColour.bundles.map(b => {
+        const free = Math.max(0, b.pieces_available - this.onBill(b.id))
+        const take = Math.min(free, Math.max(left, 0))
+        left -= take
+        return { ...b, free, take }
+      })
+    },
     businessState () { return this.authStore.business?.state_code || null },
     taxMode () {
       const s = this.customer?.state_code
@@ -443,8 +540,9 @@ export default {
       this.scanning = true
       this.scanProblem = ''
       try {
-        const bundle = CODE_RE.test(raw) ? await this.byCode(raw.toUpperCase()) : (await api.get(`/scan/${encodeURIComponent(raw)}`)).data.data
-        this.addBundle(bundle)
+        const found = CODE_RE.test(raw) ? await this.byCode(raw.toUpperCase()) : (await api.get(`/scan/${encodeURIComponent(raw)}`)).data.data
+        if (found.kind === 'design') this.openDesign(found)
+        else this.addBundle(found)
       } catch (err) {
         if (err.status === 410) this.scanProblem = err.message
         else if (err.status === 404) this.scanProblem = `No bundle found for "${raw}". Check the label belongs to this shop.`
@@ -452,7 +550,7 @@ export default {
       } finally {
         this.scanning = false
         this.query = ''
-        this.$refs.scan?.focus()
+        if (!this.designOpen) this.$refs.scan?.focus()
       }
     },
 
@@ -507,6 +605,68 @@ export default {
 
     lineError (i, field) { return this.errors[`lines.${i}.${field}`] },
 
+    returnedOf (line) { return this.editing ? (this.editing.returned_pieces[String(line.bundle_id)] || 0) : 0 },
+
+    onBill (bundleId) {
+      const line = this.lines.find(l => l.bundle_id === bundleId)
+      return line ? Number(line.pieces) || 0 : 0
+    },
+    freeOf (colour) { return colour.bundles.reduce((s, b) => s + Math.max(0, b.pieces_available - this.onBill(b.id)), 0) },
+
+    openDesign (design) {
+      this.design = design
+      this.pickError = ''
+      const usable = design.colours.filter(c => this.freeOf(c) > 0)
+      this.pick = { product_id: usable.length === 1 ? usable[0].product.id : null, pieces: '' }
+      if (!usable.length) {
+        this.scanProblem = `Design ${design.design_code} (${design.supplier.name}) has no pieces left to sell.`
+        return
+      }
+      this.designOpen = true
+      this.$nextTick(() => this.$refs.pickPieces?.focus())
+    },
+
+    choose (colour) {
+      this.pick.product_id = colour.product.id
+      this.pickError = ''
+      this.$nextTick(() => this.$refs.pickPieces?.focus())
+    },
+
+    async addFromDesign () {
+      const pieces = Number(this.pick.pieces)
+      if (!this.pickColour) return
+      if (!Number.isInteger(pieces) || pieces < 1) { this.pickError = 'Enter the pieces'; return }
+      this.picking = true
+      this.pickError = ''
+      try {
+        const taken = this.lines.map(l => ({ bundle_id: l.bundle_id, pieces: Number(l.pieces) || 0 }))
+        const { data } = await api.post(`/designs/${this.design.id}/pick`, { product_id: this.pick.product_id, pieces, taken })
+        for (const b of data.data.bundles) {
+          const existing = this.lines.find(l => l.bundle_id === b.id)
+          if (existing) {
+            existing.pieces = (Number(existing.pieces) || 0) + b.pieces
+            this.flash(existing)
+          } else {
+            const line = {
+              key: ++keySeq, bundle_id: b.id, code: b.code, product: b.product, pieces: b.pieces,
+              pieces_total: b.pieces_total, price: b.selling_price_per_bundle, rate: '', discount: '',
+              can_sell: b.pieces_available, product_stock: b.product_stock || null, flash: false
+            }
+            this.lines.push(line)
+            this.flash(line)
+          }
+        }
+        const n = data.data.bundles.length
+        this.$q.notify({ type: 'positive', position: 'top', timeout: 1500,
+          message: `${pieces} pcs of design ${this.design.design_code} ${this.pickColour.product.color || ''} added from ${n} bundle${n === 1 ? '' : 's'}` })
+        this.designOpen = false
+      } catch (err) {
+        this.pickError = err.details?.pieces || err.message
+      } finally {
+        this.picking = false
+      }
+    },
+
     payload () {
       const f = this.form
       return {
@@ -553,6 +713,7 @@ export default {
     },
 
     async askConfirm () {
+      if (this.editing) this.editReason = ''
       if (!this.form.customer_id) {
         this.errors = { ...this.errors, customer_id: 'Choose the customer' }
         return
@@ -586,19 +747,24 @@ export default {
         if (!this.creditReason.trim()) { this.confirmErrors.credit_override_reason = 'Give a reason'; return }
         body.credit_override_reason = this.creditReason.trim()
       }
+      if (this.editing) {
+        if (!this.editReason.trim()) { this.confirmErrors.edit_reason = 'Say why the bill is changed'; return }
+        body.edit_reason = this.editReason.trim()
+      }
       this.confirming = true
       try {
         const { data } = await api.post(`/invoices/${saved.id}/confirm`, body,
           withIdempotency({}, `invoice-confirm-${saved.id}-${saved.total}-${saved.updated_at || saved.created_at}`))
         this.confirmOpen = false
-        this.$q.notify({ type: 'positive', message: `${data.data.number} confirmed · ${formatINR(data.data.total)}` +
-          (body.payment ? ` · ${formatINR(body.payment.amount)} received` : '') })
+        this.$q.notify({ type: 'positive', message: this.editing
+          ? `${data.data.number} updated (version ${data.data.revision_no}) · ${formatINR(data.data.total)}`
+          : `${data.data.number} confirmed · ${formatINR(data.data.total)}` + (body.payment ? ` · ${formatINR(body.payment.amount)} received` : '') })
         this.$router.replace({ name: 'invoice-detail', params: { id: data.data.id } })
       } catch (err) {
         if (err.code === 'credit_limit_exceeded') {
           this.creditBlock = err.details
           if (!this.canCreditOverride) notifyError(err)
-        } else if (err.details && (err.details.credit_override_reason || err.details['payment.amount'])) {
+        } else if (err.details && (err.details.credit_override_reason || err.details['payment.amount'] || err.details.edit_reason)) {
           this.confirmErrors = err.details
         } else {
           if (Object.keys(err.details || {}).length) this.errors = err.details
@@ -612,14 +778,16 @@ export default {
 
     removeDraft () {
       this.$q.dialog({
-        title: 'Delete this draft?', message: 'The draft is removed. Stock is not affected.', class: 'si-dialog',
+        title: this.editing ? 'Discard these changes?' : 'Delete this draft?',
+        message: this.editing ? `${this.editing.number} stays as it was.` : 'The draft is removed. Stock is not affected.', class: 'si-dialog',
         cancel: { flat: true, noCaps: true, label: 'Back', color: 'grey-8' },
         ok: { unelevated: true, noCaps: true, label: 'Delete draft', color: 'negative' }
       }).onOk(async () => {
         try {
           await api.delete(`/invoices/${this.invoice.id}`)
-          this.$q.notify({ type: 'positive', message: 'Draft deleted' })
-          this.$router.replace({ name: 'invoices' })
+          this.$q.notify({ type: 'positive', message: this.editing ? 'Changes discarded' : 'Draft deleted' })
+          if (this.editing) this.$router.replace({ name: 'invoice-detail', params: { id: this.editing.id } })
+          else this.$router.replace({ name: 'invoices' })
         } catch (err) { notifyError(err) }
       })
     }

@@ -9,7 +9,9 @@
       <PageHeader :title="inv.number" :subtitle="`${inv.doc_label} · ${inv.customer.name} · ${formatDate(inv.invoice_date)}`">
         <template #actions>
           <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Bills" :to="{ name: 'invoices' }" />
-          <q-btn-dropdown outline no-caps color="primary" class="si-btn" icon="print" label="Print / PDF">
+          <q-btn-dropdown outline no-caps color="primary" class="si-btn" icon="print" :split="printFormat !== 'both'"
+                          :label="printFormat === 'thermal' ? 'Print receipt' : printFormat === 'a4' ? 'Print A4' : 'Print / PDF'"
+                          @click="printFormat !== 'both' && $router.push(printRoute(printFormat))">
             <q-list dense class="tw-min-w-[220px]">
               <q-item v-close-popup clickable :to="printRoute('a4')">
                 <q-item-section avatar><q-icon name="description" /></q-item-section>
@@ -30,12 +32,15 @@
                  @click="payOpen = true" />
           <q-btn v-if="canDispatch" :unelevated="!canReceive" :outline="canReceive" no-caps color="primary" class="si-btn" :class="canReceive ? '' : 'si-btn-primary'" icon="local_shipping" label="Dispatch"
                  @click="openDelivery('dispatch')" />
-          <q-btn v-if="canAmend || canCancel" flat round dense icon="more_vert" class="tw-text-slate-500" aria-label="More actions">
+          <q-btn v-if="canEdit || canCancel" flat round dense icon="more_vert" class="tw-text-slate-500" aria-label="More actions">
             <q-menu>
               <q-list dense class="tw-min-w-[220px]">
-                <q-item v-if="canAmend" v-close-popup clickable @click="amend">
+                <q-item v-if="canEdit" v-close-popup clickable @click="edit">
                   <q-item-section avatar><q-icon name="edit_note" /></q-item-section>
-                  <q-item-section>Amend (cancel &amp; reissue)</q-item-section>
+                  <q-item-section>
+                    <q-item-label>Edit bill</q-item-label>
+                    <q-item-label caption>Same number · history kept</q-item-label>
+                  </q-item-section>
                 </q-item>
                 <q-item v-if="canCancel" v-close-popup clickable class="tw-text-red-600" @click="cancelOpen = true">
                   <q-item-section avatar><q-icon name="block" color="negative" /></q-item-section>
@@ -57,8 +62,22 @@
       </div>
       <div v-else-if="inv.replaced_by" class="tw-mb-5 tw-flex tw-items-center tw-gap-3 tw-rounded-card tw-bg-amber-50 tw-ring-1 tw-ring-amber-600/20 tw-px-5 tw-py-3.5 tw-text-sm tw-text-amber-900">
         <q-icon name="edit_note" size="22px" />
-        <span>An amendment of this bill is being prepared. This bill stays valid until the amendment is confirmed.</span>
-        <q-btn class="tw-ml-auto si-btn" outline no-caps color="primary" label="Open amendment" :to="{ name: 'bill-edit', params: { id: inv.replaced_by.id } }" />
+        <span>Changes to this bill are being prepared. The bill stays as it is until they are saved.</span>
+        <q-btn class="tw-ml-auto si-btn" outline no-caps color="primary" label="Open changes" :to="{ name: 'bill-edit', params: { id: inv.replaced_by.id } }" />
+      </div>
+      <div v-if="inv.revision_no > 1" class="tw-mb-5 tw-flex tw-flex-wrap tw-items-center tw-gap-3 tw-rounded-card tw-bg-brand-50/70 tw-ring-1 tw-ring-brand-200 tw-px-5 tw-py-3.5 tw-text-sm tw-text-brand-900">
+        <q-icon name="history" size="22px" />
+        <span>Edited · this is version <b>{{ inv.revision_no }}</b>, last changed {{ formatDateTime(inv.revised_at) }}<span v-if="inv.revised_by"> by {{ inv.revised_by }}</span>.</span>
+        <q-btn-dropdown class="tw-ml-auto si-btn" outline no-caps color="primary" label="Earlier versions">
+          <q-list dense class="tw-min-w-[300px]">
+            <q-item v-for="r in [...inv.revisions].reverse()" :key="r.revision_no" v-close-popup clickable @click="showVersion(r)">
+              <q-item-section>
+                <q-item-label>Version {{ r.revision_no }} · {{ formatINR(r.total_before) }}</q-item-label>
+                <q-item-label caption>Changed {{ formatDateTime(r.created_at) }}{{ r.created_by ? ` by ${r.created_by}` : '' }}: {{ r.reason }}</q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+        </q-btn-dropdown>
       </div>
       <div v-if="inv.replaces_number" class="tw-mb-5 tw-text-sm tw-text-slate-600">
         <q-icon name="history" /> Replaces
@@ -192,7 +211,8 @@
           <section class="si-card tw-p-5">
             <div class="si-section-title tw-mb-4">History</div>
             <q-timeline color="primary" layout="dense" class="tw-m-0">
-              <q-timeline-entry v-for="e in [...inv.events].reverse()" :key="e.id" :icon="e.kind === 'order' ? 'receipt_long' : 'local_shipping'"
+              <q-timeline-entry v-for="e in [...inv.events].reverse()" :key="e.id"
+                                :icon="{ order: 'receipt_long', delivery: 'local_shipping', edit: 'edit_note' }[e.kind] || 'receipt_long'"
                                 :color="eventColor(e)" :subtitle="`${formatDateTime(e.created_at)}${e.created_by ? ' · ' + e.created_by : ''}`">
                 <template #title>
                   <span class="tw-text-sm tw-font-semibold">{{ eventTitle(e) }}</span>
@@ -298,6 +318,52 @@
       <ReturnFormDialog v-model="returnOpen" :invoice="inv" @saved="r => $router.push({ name: 'goods-return-detail', params: { id: r.id } })" />
       <DeliveryDialog v-model="deliveryOpen" :invoice="inv" :mode="deliveryMode" @done="onDelivery" />
 
+      <q-dialog v-model="versionOpen">
+        <q-card class="si-dialog tw-max-w-[96vw]" style="width: 820px">
+          <q-card-section class="tw-flex tw-items-start tw-gap-3">
+            <div class="tw-flex-1">
+              <div class="tw-text-lg tw-font-semibold">{{ inv.number }} · version {{ version && version.revision_no }}</div>
+              <div v-if="version" class="tw-text-sm si-muted">As it was until {{ formatDateTime(version.created_at) }}. Changed{{ version.created_by ? ` by ${version.created_by}` : '' }}: {{ version.reason }}</div>
+            </div>
+            <q-btn flat round dense icon="close" v-close-popup />
+          </q-card-section>
+          <q-card-section v-if="!version" class="tw-flex tw-justify-center tw-py-10"><q-spinner size="32px" color="primary" /></q-card-section>
+          <q-card-section v-else class="tw-pt-0">
+            <div class="tw-text-sm tw-mb-3">
+              <b>{{ version.snapshot.customer.name }}</b> · {{ formatDate(version.snapshot.invoice_date) }} ·
+              {{ version.snapshot.total_pieces }} pcs
+            </div>
+            <div class="tw-overflow-x-auto">
+              <table class="tw-w-full tw-text-sm tw-border-collapse">
+                <thead>
+                  <tr class="tw-bg-slate-50 tw-text-left tw-text-xs tw-uppercase tw-tracking-wide tw-text-slate-500">
+                    <th class="tw-px-3 tw-py-2">Item</th><th class="tw-px-2 tw-py-2">Pieces</th>
+                    <th class="tw-px-2 tw-py-2 tw-text-right">Rate / pc</th><th class="tw-px-2 tw-py-2 tw-text-right">Taxable</th>
+                    <th class="tw-px-2 tw-py-2 tw-text-right">GST</th><th class="tw-px-3 tw-py-2 tw-text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="l in version.snapshot.lines" :key="l.id" class="tw-border-t tw-border-slate-100">
+                    <td class="tw-px-3 tw-py-2">{{ l.product.name }}<div class="tw-text-xs si-muted tw-font-mono">{{ l.bundle_code }}</div></td>
+                    <td class="tw-px-2 tw-py-2">{{ l.pieces }}</td>
+                    <td class="tw-px-2 tw-py-2 tw-text-right">{{ formatINR(l.rate_per_piece) }}</td>
+                    <td class="tw-px-2 tw-py-2 tw-text-right">{{ formatINR(l.taxable_amount) }}</td>
+                    <td class="tw-px-2 tw-py-2 tw-text-right">{{ formatINR(l.tax_amount) }}</td>
+                    <td class="tw-px-3 tw-py-2 tw-text-right tw-font-semibold">{{ formatINR(l.line_total) }}</td>
+                  </tr>
+                </tbody>
+                <tfoot>
+                  <tr class="tw-border-t-2 tw-border-slate-300">
+                    <td colspan="5" class="tw-px-3 tw-py-2 tw-font-semibold">Total (round off {{ formatINR(version.snapshot.round_off) }})</td>
+                    <td class="tw-px-3 tw-py-2 tw-text-right tw-font-bold">{{ formatINR(version.snapshot.total) }}</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </q-card-section>
+        </q-card>
+      </q-dialog>
+
       <FormDialog v-model="cancelOpen" title="Cancel this bill?" :subtitle="`${inv.number} · ${formatINR(inv.total)}`" icon="block"
                   submit-label="Cancel bill" :saving="cancelling" @open="cancelReason = ''" @submit="cancelBill">
         <p class="tw-text-sm tw-text-slate-600 tw-mt-0">
@@ -329,7 +395,7 @@ export default {
   name: 'InvoiceDetailPage',
   components: { CustomerPaymentDialog, DeliveryDialog, FormDialog, PageHeader, ReturnFormDialog, StatusBadge },
   data () {
-    return { RETURN_STATUS, PAYMENT_STATUS, payOpen: false, returnOpen: false, inv: null, deliveryOpen: false, deliveryMode: 'dispatch', cancelOpen: false, cancelReason: '', cancelling: false, cancelKey: null }
+    return { RETURN_STATUS, PAYMENT_STATUS, payOpen: false, returnOpen: false, inv: null, deliveryOpen: false, deliveryMode: 'dispatch', cancelOpen: false, cancelReason: '', cancelling: false, cancelKey: null, versionOpen: false, version: null }
   },
   computed: {
     ...mapStores(useAuthStore),
@@ -339,7 +405,12 @@ export default {
     beforeDispatch () { return BEFORE_DISPATCH.includes(this.inv.delivery_status) },
     canDispatch () { return this.open && this.beforeDispatch && this.authStore.can('invoices.dispatch') },
     canCancel () { return this.open && this.beforeDispatch && this.authStore.can('invoices.cancel') },
-    canAmend () { return this.canCancel && this.authStore.can('invoices.create') && !this.inv.replaced_by },
+    // Owner / Manager may edit a confirmed bill at any stage, even after dispatch (same number; decision Q18).
+    canEdit () {
+      return ['confirmed', 'processing', 'completed'].includes(this.inv.order_status) && !this.inv.replaced_by &&
+        this.authStore.can('invoices.edit') && this.authStore.can('invoices.create')
+    },
+    printFormat () { return this.inv.print_format || 'a4' },
     canUpdateDelivery () {
       return this.authStore.can('orders.manage') && !this.cancelled &&
         !['delivered', 'failed_returned'].includes(this.inv.delivery_status)
@@ -385,7 +456,7 @@ export default {
     quantityLabel,
     badge,
     settleLabel (a) {
-      return { payment: 'Receipt', credit_note: 'Credit note (goods returned)', opening: 'Opening advance', invoice_cancel: 'Cancelled bill' }[a.entry_type] || a.entry_type
+      return { payment: 'Receipt', credit_note: 'Credit note (goods returned)', opening: 'Opening advance', invoice_cancel: 'Cancelled bill', invoice_revision: 'Earlier version of this bill' }[a.entry_type] || a.entry_type
     },
     settleIcon (a) { return a.entry_type === 'credit_note' ? 'assignment_return' : 'payments' },
     settleLink (a) {
@@ -417,15 +488,18 @@ export default {
       this.$q.notify({ type: 'positive', message: `${inv.number}: ${DELIVERY_STATUS[inv.delivery_status][0]}` })
     },
     eventTitle (e) {
+      if (e.kind === 'edit') return 'Bill edited'
       const map = e.kind === 'order' ? ORDER_STATUS : DELIVERY_STATUS
       return `${e.kind === 'order' ? 'Order' : 'Delivery'}: ${(map[e.to_status] || [e.to_status])[0]}`
     },
     eventColor (e) {
+      if (e.kind === 'edit') return 'warning'
       const tone = (e.kind === 'order' ? ORDER_STATUS : DELIVERY_STATUS)[e.to_status]?.[1]
       return { success: 'positive', danger: 'negative', neutral: 'grey-6', warning: 'warning', info: 'info' }[tone] || 'primary'
     },
     detailText (e) {
       const d = e.details || {}
+      if (e.kind === 'edit') return d.total_before ? `Total ${formatINR(d.total_before)} → ${formatINR(d.total_after)}` : ''
       return [d.method && DELIVERY_METHODS[d.method], d.transporter, d.tracking_no && `LR ${d.tracking_no}`, d.vehicle_no,
         d.expected_delivery_date && `expected ${formatDate(d.expected_delivery_date)}`].filter(Boolean).join(' · ')
     },
@@ -439,25 +513,40 @@ export default {
       this.$q.notify({ type: 'info', message: 'Attach the PDF: Print / PDF → Save as PDF, then add it to the chat.', timeout: 5000 })
       window.open(whatsappLink(i.customer.phone, text), '_blank', 'noopener')
     },
-    amend () {
+    edit () {
+      const i = this.inv
+      const dispatched = !BEFORE_DISPATCH.includes(i.delivery_status)
       this.$q.dialog({
-        title: `Amend ${this.inv.number}?`,
-        message: 'A copy opens as a draft for you to correct. When you confirm it, it gets a new number and ' +
-          `${this.inv.number} is cancelled in the same step. Until then ${this.inv.number} stays valid.`,
+        title: `Edit ${i.number}?`,
+        message: 'A copy opens for you to correct. When you save it with a reason, the bill keeps its number and this ' +
+          'version is kept in its history. Stock and the customer\'s account change by the difference' +
+          (dispatched ? ' (the goods have left, so added or removed pieces move stock now).' : '.') +
+          ` Until then ${i.number} stays as it is.`,
         class: 'si-dialog',
         cancel: { flat: true, noCaps: true, label: 'Back', color: 'grey-8' },
-        ok: { unelevated: true, noCaps: true, label: 'Start amendment', color: 'primary' }
+        ok: { unelevated: true, noCaps: true, label: 'Edit bill', color: 'primary' }
       }).onOk(async () => {
         try {
-          const { data } = await api.post(`/invoices/${this.inv.id}/amend`, {}, withIdempotency())
+          const { data } = await api.post(`/invoices/${i.id}/edit`, {}, withIdempotency())
           this.$router.push({ name: 'bill-edit', params: { id: data.data.id } })
         } catch (err) {
           notifyError(err)
-          if (err.code === 'amendment_open' && err.details?.invoice_id) {
+          if (err.code === 'edit_open' && err.details?.invoice_id) {
             this.$router.push({ name: 'bill-edit', params: { id: err.details.invoice_id } })
           }
         }
       })
+    },
+    async showVersion (r) {
+      this.version = null
+      this.versionOpen = true
+      try {
+        const { data } = await api.get(`/invoices/${this.inv.id}/revisions/${r.revision_no}`)
+        this.version = data.data
+      } catch (err) {
+        notifyError(err)
+        this.versionOpen = false
+      }
     },
     async cancelBill () {
       this.cancelling = true

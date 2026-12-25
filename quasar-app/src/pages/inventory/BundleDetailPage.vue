@@ -69,6 +69,12 @@
             <dt class="si-muted">SKU</dt>
             <dd class="tw-font-mono">{{ bundle.product.sku }}</dd>
             <template v-if="bundle.product.design_no"><dt class="si-muted">Design</dt><dd>{{ bundle.product.design_no }}</dd></template>
+            <template v-if="bundle.design_qr_id">
+              <dt class="si-muted">Design QR</dt>
+              <dd><router-link :to="{ name: 'bundles', query: { design_qr_id: bundle.design_qr_id } }"
+                               class="tw-text-brand-600 tw-no-underline">{{ bundle.design_code }}</router-link>
+                <span class="si-muted"> · shared by its bundles</span></dd>
+            </template>
             <template v-if="bundle.product.color"><dt class="si-muted">Colour</dt><dd>{{ bundle.product.color }}</dd></template>
             <template v-if="bundle.product.fabric"><dt class="si-muted">Fabric</dt><dd>{{ bundle.product.fabric }}</dd></template>
             <dt class="si-muted">Received</dt>

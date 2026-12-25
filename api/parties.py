@@ -1,7 +1,7 @@
-"""Suppliers and customers."""
+"""Suppliers, customers and agents."""
 from flask import g, jsonify
 
-from models import Customer, Supplier, db
+from models import Agent, Customer, Supplier, db
 from services import party_service
 from utils.auth import has_permission, require_permission
 from utils.http import ok
@@ -33,13 +33,18 @@ def _party_validator(kind, body, creating):
         v.date("opening_date")
     if kind == "customer":
         v.decimal("credit_limit", minimum=0, maximum=999999999)
+    if kind == "agent":
+        v.decimal("commission_percent", minimum=0, maximum=100)
     resolve_state(v)
-    return v.validate()
+    data = v.validate()
+    if kind == "agent" and "commission_percent" in data and data["commission_percent"] is None:
+        data.pop("commission_percent")  # blank means "leave as is" (0 on a new agent)
+    return data
 
 
 def _show_balance(kind):
     """Balances are visible only with the matching ledger permission (not to e.g. inventory staff)."""
-    if kind == "supplier":
+    if kind in ("supplier", "agent"):
         return has_permission("supplier_ledger.view")
     return has_permission("ledger.view")
 
@@ -90,3 +95,6 @@ def _register(kind, model, base, view_perm, manage_perm, extra_view=()):
 _register("supplier", Supplier, "/suppliers", "suppliers.view", "suppliers.manage",
           extra_view=("purchases.view", "supplier_ledger.view"))
 _register("customer", Customer, "/customers", "customers.view", "customers.manage")
+# Agents share the supplier permissions: whoever manages suppliers manages the agents they buy through.
+_register("agent", Agent, "/agents", "suppliers.view", "suppliers.manage",
+          extra_view=("purchases.view", "supplier_ledger.view"))

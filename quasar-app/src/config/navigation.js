@@ -14,6 +14,7 @@ export const NAV_GROUPS = [
     items: [
       { label: 'Purchases', icon: 'local_shipping', to: { name: 'purchases' }, permission: 'purchases.view' },
       { label: 'Suppliers', icon: 'factory', to: { name: 'suppliers' }, permission: ['suppliers.view', 'supplier_ledger.view'] },
+      { label: 'Agents', icon: 'handshake', to: { name: 'agents' }, permission: ['suppliers.view', 'supplier_ledger.view'] },
       { label: 'Supplier bills', icon: 'request_quote', to: { name: 'supplier-bills' }, permission: 'supplier_ledger.view' },
       { label: 'Supplier payments', icon: 'payments', to: { name: 'supplier-payments' }, permission: 'supplier_ledger.view' }
     ]
@@ -23,7 +24,8 @@ export const NAV_GROUPS = [
     items: [
       { label: 'Products', icon: 'checkroom', to: { name: 'products' }, permission: 'products.view' },
       { label: 'Categories', icon: 'category', to: { name: 'categories' }, permission: 'products.view' },
-      { label: 'Scan bundle', icon: 'qr_code_scanner', to: { name: 'scan' }, permission: 'bundles.view' },
+      { label: 'Scan QR', icon: 'qr_code_scanner', to: { name: 'scan' }, permission: 'bundles.view' },
+      { label: 'Design QRs', icon: 'qr_code_2', to: { name: 'designs' }, permission: 'bundles.view' },
       { label: 'Bundles', icon: 'inventory_2', to: { name: 'bundles' }, permission: 'bundles.view' }
     ]
   },

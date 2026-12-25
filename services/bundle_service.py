@@ -60,6 +60,8 @@ def serialize_bundle(bundle, with_cost=False):
         "selling_rate_per_piece": per_piece(bundle.selling_price_per_bundle, bundle.pieces_total),
         "received_at": _iso(bundle.received_at),
         "print_count": bundle.print_count, "last_printed_at": _iso(bundle.last_printed_at),
+        "design_qr_id": bundle.design_qr_id,
+        "design_code": bundle.design_qr.design_code if bundle.design_qr_id else None,
     }
     # Cost is shown only to people who may see purchases (not, e.g., billing staff at the counter).
     if with_cost:
@@ -243,7 +245,10 @@ def _printable(business_id, bundle_ids=None, purchase_id=None, lock=False):
 
 def serialize_label(bundle):
     p = bundle.product
+    d = bundle.design_qr
     return {"bundle_id": bundle.id, "code": bundle.code, "token": bundle.qr_token,
+            "design_token": d.token if d else None, "design_code": d.design_code if d else None,
+            "supplier_name": d.supplier.name if d else None,
             "product_name": p.name, "sku": p.sku, "design_no": p.design_no, "color": p.color, "fabric": p.fabric,
             "pieces": bundle.pieces_available, "pieces_total": bundle.pieces_total,
             "received_on": bundle.received_at.date().isoformat(), "print_count": bundle.print_count}
@@ -254,21 +259,27 @@ def labels(business_id, bundle_ids=None, purchase_id=None):
     return [serialize_label(b) for b in _printable(business_id, bundle_ids, purchase_id)]
 
 
-def record_print(business_id, actor, bundle_ids, layout, copies=1):
-    """Log that labels were sent to the printer. Does not commit."""
+def record_print(business_id, actor, bundle_ids, layout, copies=1, qr_kind="bundle"):
+    """Log that labels were sent to the printer. qr_kind: which QR the label carried, the bundle's own
+    or its design QR (billing scans the design QR). Does not commit."""
     bundles = _printable(business_id, bundle_ids, lock=True)
+    if qr_kind == "design" and any(b.design_qr_id is None for b in bundles):
+        raise BusinessRuleError("Some bundles have no design QR (no supplier); print their bundle QR instead.",
+                                code="no_design_qr")
     now = utcnow()
     reprints = 0
     for bundle in bundles:
         is_reprint = bundle.print_count > 0
         reprints += is_reprint
         db.session.add(QrPrintLog(business_id=business_id, bundle_id=bundle.id, qr_code_id=_active_qr(bundle).id,
+                                  qr_kind=qr_kind, design_qr_id=bundle.design_qr_id if qr_kind == "design" else None,
                                   layout=layout, copies=copies, is_reprint=is_reprint, printed_by_id=actor.id,
                                   printed_at=now))
         bundle.print_count += 1
         bundle.last_printed_at = now
     audit.record("bundle.labels_printed", entity_type="bundle", entity_id=bundles[0].id if len(bundles) == 1 else None,
                  details={"bundles": len(bundles), "reprints": reprints, "layout": layout, "copies": copies,
+                          "qr": qr_kind,
                           "codes": [b.code for b in bundles[:50]]})
     db.session.flush()
     return {"printed": len(bundles), "reprints": reprints}
@@ -289,7 +300,7 @@ def split_bundle(business_id, actor, bundle_id, pieces, note=None):
     child = Bundle(
         business_id=business_id, code=next_number(business_id, "bundle"), qr_token=secrets.token_urlsafe(24),
         product_id=parent.product_id, supplier_id=parent.supplier_id, purchase_id=parent.purchase_id,
-        purchase_line_id=parent.purchase_line_id, parent_bundle_id=parent.id,
+        purchase_line_id=parent.purchase_line_id, parent_bundle_id=parent.id, design_qr_id=parent.design_qr_id,
         pieces_total=pieces, pieces_available=pieces,
         # Same per-piece rates as the parent (proportional), so the cost basis carries over.
         purchase_price_per_bundle=_round(parent.purchase_price_per_bundle * pieces / parent.pieces_total),

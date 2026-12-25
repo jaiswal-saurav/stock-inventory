@@ -1,5 +1,5 @@
 """Phase 6: customer ledger and receipts (oldest first / chosen bills / advance / reversal), counter
-payment, credit limit, cancel and amend moving money, goods returns with inspection and credit notes,
+payment, credit limit, cancel and bill edits moving money, goods returns with inspection and credit notes,
 refunds, expenses, cash book and day close."""
 import io
 import threading
@@ -157,7 +157,7 @@ def test_credit_limit_blocks_staff_and_manager_may_override(app, billing, owner_
     assert owner_client.get("/api/v1/receivables?status=over_limit").get_json()["items"][0]["over_limit"] is True
 
 
-def test_cancel_frees_money_and_amend_moves_it_to_the_new_bill(app, billing, owner_client):
+def test_cancel_frees_money_and_edit_keeps_it_on_the_bill(app, billing, owner_client):
     _add_user(owner_client, "manager@a.test", "Manager")
     manager = _client(app, "manager@a.test")
     cash = _methods(owner_client)["cash"]
@@ -168,14 +168,18 @@ def test_cancel_frees_money_and_amend_moves_it_to_the_new_bill(app, billing, own
     assert (s["balance"], s["advance"], s["billed"]) == ("-4725.00", "4725.00", "0.00")
     assert _invoice(owner_client, a["id"])["payment_status"] == "unpaid"
 
-    # Amend: money on the original follows the replacement first.
+    # Edit (same number): money on the bill stays on it.
     other = _sale(owner_client, billing["other"], [billing["bundles"][1]])
     _pay(owner_client, billing["other"], "2000", cash)
-    draft = manager.post(f"/api/v1/invoices/{other['id']}/amend").get_json()["data"]
+    draft = manager.post(f"/api/v1/invoices/{other['id']}/edit").get_json()["data"]
     manager.patch(f"/api/v1/invoices/{draft['id']}", json={"lines": [
         {"bundle_id": billing["bundles"][1], "pieces": 10}, {"bundle_id": billing["bundles"][2], "pieces": 10}]})
-    new = _confirm(manager, draft["id"])
+    res = manager.post(f"/api/v1/invoices/{draft['id']}/confirm", json={"edit_reason": "Second bundle missed"})
+    assert res.status_code == 200, res.get_json()
+    new = res.get_json()["data"]
+    assert new["number"] == other["number"]
     assert (new["amount_paid"], new["payment_status"]) == ("2000.00", "partially_paid")
+    assert [s["amount"] for s in new["settlements"]] == ["2000.00"]
     s = _summary(owner_client, billing["other"])
     assert (s["balance"], s["billed"], s["advance"]) == ("7450.00", "9450.00", "0.00")
 

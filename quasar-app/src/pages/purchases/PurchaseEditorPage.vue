@@ -54,7 +54,18 @@
                        :readonly="!editable" :error="!!errors.supplier_invoice_date" :error-message="errors.supplier_invoice_date" />
               <q-input v-model="form.purchase_date" class="si-field" outlined dense type="date" stack-label label="Received on *"
                        :readonly="!editable" :error="!!errors.purchase_date" :error-message="errors.purchase_date" />
-              <q-input v-model="form.notes" class="si-field sm:tw-col-span-2 lg:tw-col-span-3" outlined dense label="Notes"
+              <RemoteSelect v-model="form.agent_id" class="sm:tw-col-span-2" endpoint="/agents" :params="{ is_active: true }"
+                            label="Bought through agent" clearable :readonly="!editable" :initial="agent"
+                            :option-caption="a => `${a.code} · ${Number(a.commission_percent)}% commission`"
+                            :error="!!errors.agent_id" :error-message="errors.agent_id" @selected="onAgent" />
+              <q-input v-if="form.agent_id" v-model="form.commission_percent" class="si-field" outlined dense inputmode="decimal"
+                       suffix="%" label="Commission" :readonly="!editable" hint="On the value before GST"
+                       :error="!!errors.commission_percent" :error-message="errors.commission_percent" />
+              <div v-if="form.agent_id" class="tw-flex tw-flex-col tw-justify-center tw-pb-4">
+                <div class="si-eyebrow">Commission owed</div>
+                <div class="tw-font-semibold tw-text-slate-900">{{ formatINR(fromPaise(commissionPaise)) }}</div>
+              </div>
+              <q-input v-model="form.notes" class="si-field sm:tw-col-span-2 lg:tw-col-span-4" outlined dense label="Notes"
                        :readonly="!editable" :error="!!errors.notes" :error-message="errors.notes" />
             </div>
             <div v-if="supplier" class="tw-mt-1 tw-flex tw-flex-wrap tw-gap-2">
@@ -241,6 +252,7 @@ export default {
       posting: false,
       purchase: null,
       supplier: null,
+      agent: null,
       errors: {},
       form: this.emptyForm()
     }
@@ -284,6 +296,11 @@ export default {
       }
       return this.taxMode === 'inter' ? 'Other state · IGST' : 'Same state · CGST + SGST'
     },
+    commissionPaise () {
+      const pct = Number(this.form.commission_percent)
+      if (!this.form.agent_id || !Number.isFinite(pct)) return 0
+      return Math.round(this.preview.subtotal * pct / 100)
+    },
     preview () {
       const lines = this.form.lines.map(l => lineAmounts({
         bundles: l.bundle_count, price: l.purchase_price_per_bundle, rate: l.gst_rate, interstate: this.interstate
@@ -318,7 +335,7 @@ export default {
 
     emptyForm () {
       return { supplier_id: null, supplier_invoice_no: '', supplier_invoice_date: '', purchase_date: today(),
-               notes: '', round_off: '0.00', lines: [newLine()] }
+               agent_id: null, commission_percent: '', notes: '', round_off: '0.00', lines: [newLine()] }
     },
 
     async load () {
@@ -326,6 +343,7 @@ export default {
       if (!this.id) {
         this.purchase = null
         this.supplier = null
+        this.agent = null
         this.form = this.emptyForm()
         this.loading = false
         return
@@ -345,8 +363,11 @@ export default {
     setPurchase (p) {
       this.purchase = p
       this.supplier = p.supplier
+      this.agent = p.agent
       this.form = {
         supplier_id: p.supplier_id,
+        agent_id: p.agent_id,
+        commission_percent: p.agent_id ? p.commission_percent : '',
         supplier_invoice_no: p.supplier_invoice_no || '',
         supplier_invoice_date: p.supplier_invoice_date || '',
         purchase_date: p.purchase_date,
@@ -361,6 +382,12 @@ export default {
     },
 
     onSupplier (s) { this.supplier = s },
+
+    onAgent (a) {
+      this.agent = a
+      // The agent's rate is the default; it can be changed for this purchase.
+      this.form.commission_percent = a ? a.commission_percent : ''
+    },
 
     addLine () { this.form.lines.push(newLine()) },
 
@@ -397,6 +424,8 @@ export default {
         supplier_invoice_date: f.supplier_invoice_date || null,
         purchase_date: f.purchase_date || null,
         notes: f.notes || null,
+        agent_id: f.agent_id || null,
+        commission_percent: f.agent_id && f.commission_percent !== '' ? f.commission_percent : null,
         round_off: f.round_off === '' ? '0' : f.round_off,
         lines: f.lines.map(l => ({
           product_id: l.product_id, bundle_count: l.bundle_count === '' ? null : l.bundle_count,

@@ -5,9 +5,12 @@
       <div class="tw-max-w-[1200px] tw-mx-auto tw-px-6 tw-py-3 tw-flex tw-flex-wrap tw-items-center tw-gap-3">
         <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Back" @click="goBack" />
         <div class="tw-mr-auto">
-          <div class="tw-font-semibold tw-text-slate-900">Print QR labels</div>
+          <div class="tw-font-semibold tw-text-slate-900">{{ designMode ? 'Print design QR labels' : 'Print QR labels' }}</div>
           <div class="tw-text-xs si-muted">{{ summary }}</div>
         </div>
+        <q-btn-toggle v-if="!designMode && hasDesign" v-model="qr" dense no-caps unelevated rounded toggle-color="primary"
+                      color="grey-2" text-color="grey-8"
+                      :options="[{ label: 'Design QR (billing)', value: 'design' }, { label: 'Bundle QR', value: 'bundle' }]" />
         <q-select v-model="layout" class="si-field tw-w-72" outlined dense emit-value map-options
                   :options="layoutOptions" label="Label size" />
         <q-select v-model="copies" class="si-field tw-w-28" outlined dense :options="[1, 2, 3, 4, 5]" label="Copies" />
@@ -42,26 +45,26 @@
         <template v-if="current.perSheet > 1">
           <div v-for="(sheet, s) in sheets" :key="s" class="si-sheet">
             <div v-for="(l, i) in sheet" :key="i" class="si-label">
-              <div class="si-qr" v-html="l.svg" />
+              <div class="si-qr" v-html="svgOf(l)" />
               <div class="si-text">
-                <div class="si-code">{{ l.code }}</div>
+                <div class="si-code">{{ codeOf(l) }}</div>
                 <div class="si-name">{{ l.product_name }}</div>
                 <div class="si-meta">{{ metaLine(l) }}</div>
-                <div class="si-pcs">{{ l.pieces }} pcs</div>
+                <div class="si-pcs">{{ pcsLine(l) }}</div>
               </div>
             </div>
           </div>
         </template>
         <template v-else>
           <div v-for="(l, i) in printList" :key="i" class="si-label">
-            <div class="si-qr" v-html="l.svg" />
+            <div class="si-qr" v-html="svgOf(l)" />
             <div class="si-text">
               <div v-if="layout === 'thermal_75x50'" class="si-biz">{{ businessName }}</div>
-              <div class="si-code">{{ l.code }}</div>
+              <div class="si-code">{{ codeOf(l) }}</div>
               <div class="si-name">{{ l.product_name }}</div>
               <div class="si-meta">{{ metaLine(l) }}</div>
-              <div class="si-pcs">{{ l.pieces }} pcs</div>
-              <div v-if="layout === 'thermal_75x50'" class="si-date">Recd {{ formatDate(l.received_on) }}</div>
+              <div class="si-pcs">{{ pcsLine(l) }}</div>
+              <div v-if="layout === 'thermal_75x50' && l.received_on" class="si-date">Recd {{ formatDate(l.received_on) }}</div>
             </div>
           </div>
         </template>
@@ -73,6 +76,8 @@
 <script>
 /**
  * Bundle QR label printing. ?ids=1,2,3 or ?purchase_id=7 (&layout=thermal_50x25).
+ * Bundle labels carry the Design QR by default (one per supplier + design code, scanned at billing;
+ * decision Q17), or the bundle's own QR. ?designs=1,2 prints design labels on their own.
  * Loading the labels is not a print; clicking Print logs the print (first print or reprint)
  * and then opens the browser's print dialog. Works offline: QR codes are drawn locally.
  */
@@ -89,7 +94,7 @@ export default {
   name: 'LabelPrintPage',
 
   data () {
-    return { labels: [], layout: 'thermal_50x25', copies: 1, loading: true, printing: false, error: null }
+    return { labels: [], layout: 'thermal_50x25', copies: 1, loading: true, printing: false, error: null, qr: 'design' }
   },
 
   computed: {
@@ -109,12 +114,15 @@ export default {
       return out
     },
     labelCount () { return this.printList.length },
+    designMode () { return !!this.$route.query.designs },
+    hasDesign () { return this.labels.some(l => l.design_svg) },
+    useDesign () { return this.designMode || (this.qr === 'design' && this.hasDesign) },
     reprintCount () { return this.labels.filter(l => l.print_count > 0).length },
     summary () {
       if (this.loading) return 'Loading…'
       const n = this.labels.length
       const sheets = this.current.perSheet > 1 ? ` · ${this.sheets.length} sheet${this.sheets.length === 1 ? '' : 's'}` : ''
-      return `${n} bundle${n === 1 ? '' : 's'} × ${this.copies} cop${this.copies === 1 ? 'y' : 'ies'}${sheets}`
+      return `${n} ${this.designMode ? 'design' : 'bundle'}${n === 1 ? '' : 's'} × ${this.copies} cop${this.copies === 1 ? 'y' : 'ies'}${sheets}`
     }
   },
 
@@ -133,7 +141,18 @@ export default {
   methods: {
     formatDate,
     metaLine (l) {
+      if (this.designMode) return l.colors.join(', ')
+      if (this.useDesign && l.design_svg) return [l.supplier_name, l.color].filter(Boolean).join(' · ')
       return [l.design_no && `D ${l.design_no}`, l.color, l.sku].filter(Boolean).join(' · ')
+    },
+    svgOf (l) { return this.useDesign && l.design_svg ? l.design_svg : l.svg },
+    codeOf (l) {
+      if (this.designMode) return l.design_code
+      return this.useDesign && l.design_svg ? `D ${l.design_code}` : l.code
+    },
+    pcsLine (l) {
+      if (this.designMode) return l.supplier_name
+      return this.useDesign && l.design_svg ? `${l.code} · ${l.pieces} pcs` : `${l.pieces} pcs`
     },
     applyPageSize () {
       // @page can't be bound reactively, so the size rule is (re)written into <head>.
@@ -148,17 +167,23 @@ export default {
     async load () {
       this.loading = true
       this.error = null
-      const { ids, purchase_id: purchaseId, layout } = this.$route.query
+      const { ids, designs, purchase_id: purchaseId, layout } = this.$route.query
+      const toSvg = token => QRCode.toString(token, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
       try {
-        const params = ids ? { ids } : { purchase_id: purchaseId }
-        const { data } = await api.get('/bundles/labels', { params })
+        let data
+        if (designs) {
+          ({ data } = await api.get('/designs/labels', { params: { ids: designs } }))
+        } else {
+          ({ data } = await api.get('/bundles/labels', { params: ids ? { ids } : { purchase_id: purchaseId } }))
+        }
         this.layout = LABEL_LAYOUTS[layout] ? layout : data.data.layout
         const labels = data.data.labels
         await Promise.all(labels.map(async l => {
-          l.svg = await QRCode.toString(l.token, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' })
+          l.svg = await toSvg(l.token)
+          if (l.design_token) l.design_svg = await toSvg(l.design_token)
         }))
         this.labels = labels
-        if (!labels.length) this.error = 'There are no open bundles to label here.'
+        if (!labels.length) this.error = designs ? 'Those designs were not found.' : 'There are no open bundles to label here.'
       } catch (err) {
         this.error = err.message || 'Something went wrong.'
       } finally {
@@ -169,9 +194,16 @@ export default {
       this.printing = true
       try {
         // Log first: a label that reaches the printer is always on record.
-        await api.post('/bundles/print-log',
-          { bundle_ids: this.labels.map(l => l.bundle_id), layout: this.layout, copies: this.copies },
-          withIdempotency())
+        if (this.designMode) {
+          await api.post('/designs/print-log',
+            { design_ids: this.labels.map(l => l.design_qr_id), layout: this.layout, copies: this.copies },
+            withIdempotency())
+        } else {
+          await api.post('/bundles/print-log',
+            { bundle_ids: this.labels.map(l => l.bundle_id), layout: this.layout, copies: this.copies,
+              qr: this.useDesign ? 'design' : 'bundle' },
+            withIdempotency())
+        }
         this.labels.forEach(l => { l.print_count += 1 })
         await this.$nextTick()
         window.print()
@@ -183,7 +215,7 @@ export default {
     },
     goBack () {
       if (window.history.length > 1) this.$router.back()
-      else this.$router.push({ name: 'bundles' })
+      else this.$router.push({ name: this.designMode ? 'designs' : 'bundles' })
     }
   }
 }

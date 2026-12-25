@@ -56,6 +56,8 @@ class BusinessSettings(BaseModel):
     # Cash book: cash in hand at the start of cash_start_date (entries before that date are ignored).
     opening_cash = db.Column(db.Numeric(14, 2), nullable=False, default=0, server_default="0")
     cash_start_date = db.Column(db.Date)
+    # Bill print size (client: A4). 'both' offers A4 and the 80 mm receipt.
+    bill_print_format = db.Column(db.String(10), nullable=False, default="a4", server_default="a4")
 
     business = db.relationship("Business", back_populates="settings")
 

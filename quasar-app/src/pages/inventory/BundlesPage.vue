@@ -107,7 +107,8 @@ export default {
       const f = [
         { name: 'status', label: 'Status', options: Object.entries(BUNDLE_STATUS).map(([value, [label]]) => ({ label, value })) },
         { name: 'printed', label: 'Label', options: [{ label: 'Not printed', value: 'false' }, { label: 'Printed', value: 'true' }] },
-        { name: 'product_id', label: 'Product', type: 'remote', endpoint: '/products', optionLabel: p => `${p.name} (${p.sku})` }
+        { name: 'product_id', label: 'Product', type: 'remote', endpoint: '/products', optionLabel: p => `${p.name} (${p.sku})` },
+        { name: 'design_qr_id', label: 'Design', type: 'remote', endpoint: '/designs', optionLabel: d => `${d.design_code} · ${d.supplier.name}` }
       ]
       if (this.authStore.can(['suppliers.view', 'purchases.view'])) {
         f.push({ name: 'supplier_id', label: 'Supplier', type: 'remote', endpoint: '/suppliers' })

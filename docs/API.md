@@ -94,7 +94,7 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size), `max_staff_discount_percent` (billing discount limit without a price override, 0–100), `opening_cash` and `cash_start_date` (cash book start). |
+| GET | `/business/settings` | `business.settings.view` | Profile, address, GSTIN, currency, timezone, document prefixes, default due days, `label_layout` (default QR label size), `max_staff_discount_percent` (billing discount limit without a price override, 0–100), `opening_cash` and `cash_start_date` (cash book start), `bill_print_format` (`a4`, `thermal` or `both`: which print the bill and receipt screens offer first; Phase 6c). |
 | PUT | `/business/settings` | `business.settings.manage` | Validates GSTIN format, 6-digit PIN, known timezone. `state_code` (GST state, 2 digits) is taken from the GSTIN when one is given. Changes are audited. `opening_cash` / `cash_start_date` can't change once any day is closed (400). |
 | GET | `/payment-methods` | signed in | `?is_active`. Cash, UPI, Bank transfer and Cheque are created with every business. |
 | POST | `/payment-methods` | `business.settings.manage` | `{name, kind}`; kind: cash, upi, bank, cheque, card, other. |
@@ -122,17 +122,19 @@ Built-in roles per business: Owner, Manager, Billing Staff, Inventory Staff, Acc
 | GET / PATCH | `/suppliers/{id}` | view / `suppliers.manage` | |
 | GET | `/customers` | `customers.view` | Same filters as suppliers (no balance until Phase 6). |
 | POST / PATCH | `/customers[/{id}]` | `customers.manage` | Code `C-00001`. Adds `credit_limit` (empty = not set). |
+| GET | `/agents` | `suppliers.view`, `purchases.view` or `supplier_ledger.view` | Phase 6c. Agents (brokers) who bring purchases. Same filters as suppliers; rows have `commission_percent` and, with `supplier_ledger.view`, `balance` (commission still owed). |
+| POST / PATCH | `/agents[/{id}]` | `suppliers.manage` | Code `AG-00001`. `commission_percent` 0–100 (default % for new purchases). `opening_balance` (commission already owed) is posted to the agent ledger. |
 
 ### Purchases
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| GET | `/purchases` | `purchases.view` | `?q` (number, bill no., supplier) `&status&supplier_id&date_from&date_to`; sort `purchase_date, number, total, supplier, status, created_at`. |
-| POST | `/purchases` | `purchases.manage` | Creates a **draft**. `{supplier_id, supplier_invoice_no, supplier_invoice_date, purchase_date, round_off, notes, lines: [{product_id, bundle_count, pieces_per_bundle, purchase_price_per_bundle, selling_price_per_bundle, gst_rate?, hsn_code?}]}`. Prices per bundle, before GST. Line errors come back as `lines.<i>.<field>`. The same supplier bill number can't be entered twice (409). |
+| GET | `/purchases` | `purchases.view` | `?q` (number, bill no., supplier) `&status&supplier_id&agent_id&date_from&date_to`; sort `purchase_date, number, total, supplier, status, created_at`. |
+| POST | `/purchases` | `purchases.manage` | Creates a **draft**. `{supplier_id, supplier_invoice_no, supplier_invoice_date, purchase_date, round_off, notes, agent_id?, commission_percent?, lines: [{product_id, bundle_count, pieces_per_bundle, purchase_price_per_bundle, selling_price_per_bundle, gst_rate?, hsn_code?}]}`. Prices per bundle, before GST. `agent_id` (null clears it); `commission_percent` defaults to the agent's own %, and `commission_amount` = subtotal before GST × % (rounded to paise). Line errors come back as `lines.<i>.<field>`. The same supplier bill number can't be entered twice (409). |
 | GET | `/purchases/{id}` | `purchases.view` | With lines and all tax amounts. Once posted, users with `supplier_ledger.view` also get `payment`: the bill's `amount, paid, outstanding, status` (`unpaid`, `partly_paid`, `paid`) and its `allocations` (payment / return number, date, amount). |
 | PATCH | `/purchases/{id}` | `purchases.manage` | Drafts only (409 otherwise). Sending `lines` replaces them all. |
 | DELETE | `/purchases/{id}` | `purchases.manage` | Drafts only. |
-| POST | `/purchases/{id}/post` | `purchases.receive` | **Idempotent** (send `Idempotency-Key`). Assigns `PUR-` number, creates one bundle per `bundle_count` with its own code (`B-00001`) and opaque QR token, one `+pieces` stock movement per bundle, and credits the supplier ledger with the total, all in one transaction. Any supplier advance is applied to the new bill at once. 409 `already_posted`; 422 `business_state_missing` / `supplier_state_missing` when taxed lines can't be classed as CGST+SGST or IGST. |
+| POST | `/purchases/{id}/post` | `purchases.receive` | **Idempotent** (send `Idempotency-Key`). Assigns `PUR-` number, creates one bundle per `bundle_count` with its own code (`B-00001`) and opaque QR token, one `+pieces` stock movement per bundle, and credits the supplier ledger with the total, all in one transaction. Any supplier advance is applied to the new bill at once. Each bundle is linked to its **design QR** (supplier + design code; created on first purchase, reused after). With an agent, the commission is credited to the agent ledger. 409 `already_posted`; 422 `business_state_missing` / `supplier_state_missing` when taxed lines can't be classed as CGST+SGST or IGST. |
 
 GST: same state (business vs supplier) → CGST + SGST (half each, CGST rounded half-up, SGST the remainder); different
 state → IGST. Each line is rounded to paise; `round_off` (±0.99) lets the total match the supplier's bill.
@@ -151,6 +153,23 @@ replacing a lost label revokes the old token, which then scans as 410.
 | POST | `/bundles/{id}/qr` | `qr.print` | **Idempotent.** `{reason}`. Revokes the active QR and issues a new one for the same bundle. Audited. |
 | GET | `/bundles/labels` | `qr.print` | `?ids=1,2,3` or `?purchase_id=7` (open bundles). Label data + the business's default `layout`. Reading is not logged. Max 500; 422 `bundle_closed` for closed bundles. |
 | POST | `/bundles/print-log` | `qr.print` | **Idempotent.** `{bundle_ids[], layout, copies?}`, layout `thermal_50x25`, `thermal_75x50` or `a4_24`, copies 1–20. Logs each label as first print or reprint; returns `{printed, reprints}`. The log is append-only. |
+
+### Design QR (Phase 6c)
+
+One **design QR** per supplier + design code (Q17), shared by every bundle of that design from that supplier, across
+purchases. Bundles keep their own code and QR. Billing scans the design QR, chooses the colour (product) and the pieces,
+and the pieces are taken from the **oldest bundles first** (FIFO by received date, then bundle id), each at its own
+selling rate. `/scan/{token}` returns `kind: "design"` with the design detail for a design QR (bundle QRs return `kind: "bundle"`).
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/designs` | `bundles.view` | `?q` (design code, supplier) `&supplier_id&in_stock=true\|false`; sort `design_code, supplier, available_pieces, last_received, print_count`. Rows: `design_code, supplier, token, colours, available_pieces, print_count, last_printed_at`. |
+| GET | `/designs/{id}` | `bundles.view` | Plus `colours` (product, colour, available pieces) and open `bundles` in FIFO order. |
+| POST | `/designs/{id}/pick` | `invoices.create` | `{product_id, pieces, taken?: [{bundle_id, pieces}]}` (`taken` = pieces already on the open bill). Returns `{design, bundles: [bundle + product_stock + pieces]}` oldest first. 400 `pieces` when fewer are available. Nothing is reserved until the bill is confirmed. |
+| GET | `/designs/labels` | `qr.print` | `?ids=1,2` — label data for design QRs. |
+| POST | `/designs/print-log` | `qr.print` | **Idempotent.** `{design_ids[], layout, copies?}`. Logged in `qr_print_logs` with `qr_kind = design`. |
+
+Bundle label printing (`/print/labels`) prints the design QR on each bundle label by default, with a switch to the bundle's own QR.
 
 ### Inventory
 
@@ -223,7 +242,23 @@ supplier returns and a negative opening balance are *credits*. Allocations link 
 | POST | `/supplier-payments` | `supplier_payments.create` | **Idempotent.** `{supplier_id, payment_method_id, amount, payment_date?, reference_no?, notes?, allocations?: [{bill_id, amount}]}`. Number `SP-00001`. Future dates rejected. `allocations` settles the chosen bills first (400 for a bill twice, a bill that isn't this supplier's open bill, more than its outstanding, or more than the payment); the rest goes oldest first. Returns the payment with `allocations` and `unallocated`. |
 | POST | `/supplier-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Adds an opposite ledger entry; payments are never edited or deleted. The bills it settled reopen. |
 
-`stock_movements`, `supplier_ledger_entries`, `customer_ledger_entries`, `qr_print_logs` and `invoice_events` are append-only: a database trigger rejects UPDATE and DELETE.
+### Agent accounts (Phase 6c)
+
+An agent earns commission on purchases (Q19): the shop owes it. The agent ledger (`agent_ledger_entries`, append-only) is
+credited with the commission when a purchase is posted (and with any opening balance), and debited by agent payments.
+Payments and reversals work like supplier payments, without bill-wise allocation.
+
+| Method | Path | Permission | Notes |
+|---|---|---|---|
+| GET | `/agents/{id}/summary` | `supplier_ledger.view` | `{opening, commission, paid, balance, purchases, purchase_value}`. |
+| GET | `/agents/{id}/ledger` | `supplier_ledger.view` | `?entry_type&date_from&date_to&q`; rows with `running_balance`. |
+| GET | `/agents/{id}/statement` | `supplier_ledger.view` | `?date_from&date_to`; printed at `/print/agent-statement/{id}`. |
+| GET | `/agent-payments` | `supplier_ledger.view` | `?q&status&agent_id&payment_method_id&date_from&date_to`. |
+| GET | `/agent-payments/{id}` | `supplier_ledger.view` | |
+| POST | `/agent-payments` | `supplier_payments.create` | **Idempotent.** `{agent_id, payment_method_id, amount, payment_date?, reference_no?, notes?}`. Number `AP-00001`. Cash payments appear in the cash book; a closed cash day 409 `day_closed`. |
+| POST | `/agent-payments/{id}/reverse` | `supplier_payments.reverse` | **Idempotent.** `{reason}`. Dated today; posts an opposite ledger entry. |
+
+`stock_movements`, `supplier_ledger_entries`, `customer_ledger_entries`, `agent_ledger_entries`, `qr_print_logs`, `invoice_events` and `invoice_revisions` are append-only: a database trigger rejects UPDATE and DELETE.
 
 ### Billing (invoices) and orders
 
@@ -254,26 +289,33 @@ default 5) per line and on the whole bill. A changed rate, or a bigger discount,
 (`override_by`, `override_reason`). Later edits by others keep the approval as long as they don't go beyond it (same changed
 rate, discounts no higher); removing the override clears it.
 
-**Amend before dispatch.** `POST /invoices/{id}/amend` creates a linked draft (`replaces_invoice_id`). Confirming that draft
-cancels the original ("Replaced by INV-…") and reserves the new lines in one transaction; until then the original stays valid.
-After dispatch, corrections go through returns / credit notes (Phase 6).
+**Edit a confirmed bill** (Phase 6c, Q18; replaces the Phase 5 *amend*). `POST /invoices/{id}/edit` opens an edit draft
+(linked by `replaces_invoice_id`); confirming it with an `edit_reason` updates the **same bill and number**, also after dispatch. Only
+Owner / Manager (`invoices.edit`). In one transaction: the old version is saved in `invoice_revisions` (append-only, every
+version viewable), `revision_no` goes up, stock moves by the difference (before dispatch: reservations; after dispatch:
+sold ↔ available, movement type `bill_edit`), and the customer ledger gets an `invoice_revision` credit for the old amount and
+a new `invoice` entry for the new one; money already paid moves to the new amount and any excess becomes advance. Pieces
+already returned can't be removed (400 `returned_pieces`); an open draft return blocks editing (409 `return_open`). Approved
+credit notes keep their values. The bill page warns when the bill's month is over (GST return may be filed).
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
 | GET | `/invoices` | `invoices.view` | `?q&doc_type&order_status&delivery_status&payment_status&customer_id&date_from&date_to`; statuses accept a comma list. Sort `invoice_date, number, total, customer, order_status, delivery_status, created_at`. `q` matches number, customer name / code / phone, LR / tracking no., transporter. |
 | POST | `/invoices` | `invoices.create` | Draft. `{doc_type?, customer_id?, invoice_date?, due_date?, bill_discount?, override_reason?, delivery_address?, notes?, lines: [{bundle_id, pieces, rate_per_piece?, discount_percent?}]}`. 400 per line (`lines.0.pieces`: "Only 7 pieces of bundle B-00002 are available"); a bundle once per bill. |
-| GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `lines` (with `list_rate_per_piece`, `is_full_bundle`, `returned_pieces`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`, `settlements` (receipts / credit notes / advances that paid it), `returns`, `returnable`, `credit_override_reason` / `credit_override_by`. |
+| GET | `/invoices/{id}` | `invoices.view` or `orders.view` | Plus `revision_no`, `revised_at`, `revised_by`, `revisions`, `print_format` (business default), `editing` (on an edit draft: the bill being edited, its dispatch state and returned pieces), `lines` (with `list_rate_per_piece`, `is_full_bundle`, `returned_pieces`, and `cost_amount` / `margin` / `cost_total` only for users with `purchases.view`), `hsn_summary`, `amount_in_words`, `seller` (business details for printing), `events`, `replaces_number`, `replaced_by`, `settlements` (receipts / credit notes / advances that paid it), `returns`, `returnable`, `credit_override_reason` / `credit_override_by`. |
 | PATCH | `/invoices/{id}` | `invoices.create` | Drafts only (409 `not_draft`). Same body as POST; `lines` replaces all lines. |
 | DELETE | `/invoices/{id}` | `invoices.create` | Drafts only. |
-| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an amendment also needs `invoices.cancel`. Optional body `{credit_override_reason?, payment?: {amount, payment_method_id, reference_no?}}`: `payment` (needs `payments.create`; not more than the bill, 400 `payment.amount`) records a receipt for this bill at once. Credit limit: if the customer has a limit and the bill (less `payment`, less the original bill when amending) takes the balance over it, 403 `credit_limit_exceeded` with `details {credit_limit, balance, this_bill, after, over_by}`, unless the user has `credit.override` and gives `credit_override_reason` (without it: 400 `credit_limit_exceeded`, the same `details` plus `credit_override_reason`). The bill becomes owed in the customer ledger. |
+| POST | `/invoices/{id}/confirm` | `invoices.confirm` | **Idempotent.** Needs a customer (422 `customer_required`) and, for taxed tax invoices, the business GST state. Re-reads bundle prices and stock under lock, copies the customer's details onto the bill, sets `due_date` (default: bill date + `default_invoice_due_days`), numbers it, reserves the pieces. Not enough stock: 400 on the line. Already confirmed: 409. Confirming an edit draft needs `invoices.edit` (403 `edit_not_allowed`) and `edit_reason` (400 without it; no `payment` allowed) and returns the original bill. Optional body `{credit_override_reason?, edit_reason?, payment?: {amount, payment_method_id, reference_no?}}`: `payment` (needs `payments.create`; not more than the bill, 400 `payment.amount`) records a receipt for this bill at once. Credit limit: if the customer has a limit and the bill (less `payment`, less the original bill when editing for the same customer) takes the balance over it, 403 `credit_limit_exceeded` with `details {credit_limit, balance, this_bill, after, over_by}`, unless the user has `credit.override` and gives `credit_override_reason` (without it: 400 `credit_limit_exceeded`, the same `details` plus `credit_override_reason`). The bill becomes owed in the customer ledger. |
 | POST | `/invoices/{id}/dispatch` | `invoices.dispatch` | **Idempotent.** `{delivery_method: pickup\|transport\|own_vehicle\|courier, transporter?, tracking_no?, vehicle_no?, delivery_address?, dispatch_date?, expected_delivery_date?, note?}`. Pieces become sold. `pickup` → delivered and completed at once; otherwise dispatched and processing. 409 if already dispatched, cancelled or a draft. |
 | POST | `/invoices/{id}/cancel` | `invoices.cancel` | **Idempotent.** `{reason}`. Before dispatch only (409 `already_dispatched`); releases the pieces; the number stays on record. Drafts are deleted instead (409 `is_draft`). |
-| POST | `/invoices/{id}/amend` | `invoices.cancel` + `invoices.create` | **Idempotent.** Confirmed, undispatched bills only. Returns the new draft (201). One open amendment per bill (409 `amendment_open`, `details.invoice_id`). |
+| POST | `/invoices/{id}/edit` | `invoices.edit` + `invoices.create` | **Idempotent.** Confirmed, processing or completed bills (409 `not_editable` otherwise; 409 `return_open` with an open return). Returns the edit draft (201) with the bill's lines, dates and customer. One open edit per bill (409 `edit_open`, `details.invoice_id`). Discarding the draft leaves the bill unchanged. |
+| GET | `/invoices/{id}/revisions` | `invoices.view` | Earlier versions: `revision_no, reason, total_before, total_after, created_by, created_at`. |
+| GET | `/invoices/{id}/revisions/{n}` | `invoices.view` | The bill as it was at version `n` (`snapshot`; cost fields only with `purchases.view`). |
 | GET | `/orders` | `orders.view` | Confirmed bills (no drafts); same filters as `/invoices`. |
-| GET | `/orders/{id}/delivery-events` | `orders.view` | Order and delivery history, oldest first: `{kind: order\|delivery, from_status, to_status, note, details, created_by, created_at}`. Append-only. |
+| GET | `/orders/{id}/delivery-events` | `orders.view` | Order and delivery history, oldest first: `{kind: order\|delivery\|edit, from_status, to_status, note, details, created_by, created_at}`. Append-only. |
 | POST | `/orders/{id}/delivery-events` | `orders.manage` | **Idempotent.** `{status?, note?, transporter?, tracking_no?, vehicle_no?, delivery_address?, expected_delivery_date?}`. Before dispatch: `in_shop ↔ ready_for_dispatch` (ready sets the order to processing). After dispatch: forward only, to any later step or `failed_returned`; `delivered` completes the order. `dispatched` itself must go through `/dispatch` (422 `use_dispatch`); other moves 422 `invalid_transition` with `details.allowed`. Same status + a note or tracking change records an update. |
 
-The print screen `/print/bill/{id}?format=a4|thermal` lays the bill out for A4 or an 80 mm roll; the browser's
+The print screen `/print/bill/{id}?format=a4|thermal` lays the bill out for A4 or an 80 mm roll (default from the business setting `bill_print_format`: `a4`, `thermal` or `both`); lines with the same product, rate, discount and GST print as one line with their bundle codes; the browser's
 "Save as PDF" produces the file to attach on WhatsApp (the WhatsApp button opens `wa.me/91…` with a ready message).
 
 ### Customer accounts, receipts and refunds
@@ -282,7 +324,7 @@ Phase 6. Customer ledger (`customer_ledger_entries`, append-only): **debit** = t
 receipt reversal, refund), **credit** = owes less (receipt, credit note, cancelled bill, opening advance); balance = debits − credits.
 A bill is owed from confirmation (estimates too). Allocations work like the supplier side: a receipt settles the **oldest
 due** bills first (by due date) unless `allocations` names them, the rest is an **advance** that settles the next bill
-automatically; cancelling a bill frees its money as advance (on an amendment the replacement bill takes it first). Changes lock
+automatically; cancelling a bill frees its money as advance (an edited bill keeps its money). Changes lock
 the customer row; there is never an open bill and an unused credit at the same time.
 
 | Method | Path | Permission | Notes |

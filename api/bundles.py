@@ -1,7 +1,7 @@
 from flask import g, jsonify, request
 
 from models import BUNDLE_STATUSES, LABEL_LAYOUTS, Bundle, Product, db
-from services import bundle_service
+from services import bundle_service, design_service
 from utils.auth import has_permission, require_permission
 from utils.http import ValidationError, ok
 from utils.idempotency import atomic_idempotent
@@ -62,6 +62,7 @@ def list_bundles():
             "supplier_id": int_filter(Bundle.supplier_id, "supplier_id"),
             "purchase_id": int_filter(Bundle.purchase_id, "purchase_id"),
             "parent_id": int_filter(Bundle.parent_bundle_id, "parent_id"),
+            "design_qr_id": int_filter(Bundle.design_qr_id, "design_qr_id"),
         },
         serialize=_serialize,
     ))
@@ -77,9 +78,14 @@ def get_bundle(bundle_id):
 @api_v1.get("/scan/<path:token>")
 @require_permission("bundles.view")
 def scan_bundle(token):
-    """Resolve a scanned QR token: 404 unknown, 410 replaced label (details name the bundle)."""
+    """Resolve a scanned QR token. kind 'design' (a design QR: the design with its colours and open
+    bundles, oldest first) or kind 'bundle'. 404 unknown, 410 replaced bundle label."""
+    design = design_service.by_token(g.business_id, (token or "").strip())
+    if design is not None:
+        return ok({"kind": "design", **design_service.design_detail(g.business_id, design, with_cost=_with_cost())})
     bundle = bundle_service.scan(g.business_id, token)
-    return ok({**_serialize(bundle), "product_stock": bundle_service.product_stock(g.business_id, bundle)})
+    return ok({"kind": "bundle", **_serialize(bundle),
+               "product_stock": bundle_service.product_stock(g.business_id, bundle)})
 
 
 @api_v1.post("/bundles/<int:bundle_id>/split")
@@ -135,12 +141,13 @@ def get_labels():
 @require_permission("qr.print")
 @atomic_idempotent
 def log_print():
-    """Record that labels were sent to the printer: {bundle_ids[], layout, copies?}."""
+    """Record that labels were sent to the printer: {bundle_ids[], layout, copies?, qr?: bundle|design}."""
     data = (Validator(json_body())
             .id_list("bundle_ids", required=True)
             .choice("layout", LABEL_LAYOUTS, required=True)
             .integer("copies", minimum=1, maximum=20)
+            .choice("qr", ("bundle", "design"))
             .validate())
     result = bundle_service.record_print(g.business_id, g.user, data["bundle_ids"], data["layout"],
-                                         data.get("copies") or 1)
+                                         data.get("copies") or 1, data.get("qr") or "bundle")
     return ok(result, 201)

@@ -4,7 +4,7 @@
     <div class="si-no-print tw-sticky tw-top-0 tw-z-10 tw-bg-white/95 tw-backdrop-blur tw-border-b tw-border-slate-200 tw-shadow-sm">
       <div class="tw-max-w-[900px] tw-mx-auto tw-px-4 tw-py-3 tw-flex tw-flex-wrap tw-items-center tw-gap-3">
         <q-btn flat no-caps class="si-btn" icon="arrow_back" label="Back" @click="goBack" />
-        <div class="tw-mr-auto tw-font-semibold tw-text-slate-900">Supplier statement</div>
+        <div class="tw-mr-auto tw-font-semibold tw-text-slate-900">{{ isAgent ? 'Agent statement' : 'Supplier statement' }}</div>
         <q-input v-model="from" class="si-field tw-w-[150px]" outlined dense type="date" stack-label label="From" @update:model-value="load" />
         <q-input v-model="to" class="si-field tw-w-[150px]" outlined dense type="date" stack-label label="To" @update:model-value="load" />
         <q-btn unelevated no-caps color="primary" class="si-btn si-btn-primary" icon="print" label="Print / Save as PDF"
@@ -37,11 +37,11 @@
 
       <section class="tw-flex tw-justify-between tw-gap-6 tw-py-4">
         <div>
-          <div class="tw-text-[11px] tw-uppercase tw-tracking-wide tw-text-slate-500">Supplier</div>
-          <div class="tw-font-semibold tw-text-slate-900">{{ st.supplier.name }} <span class="tw-font-normal tw-text-slate-500">({{ st.supplier.code }})</span></div>
+          <div class="tw-text-[11px] tw-uppercase tw-tracking-wide tw-text-slate-500">{{ isAgent ? 'Agent' : 'Supplier' }}</div>
+          <div class="tw-font-semibold tw-text-slate-900">{{ party.name }} <span class="tw-font-normal tw-text-slate-500">({{ party.code }})</span></div>
           <div class="tw-text-xs tw-text-slate-600">{{ supplierAddress }}</div>
           <div class="tw-text-xs tw-text-slate-600">
-            <span v-if="st.supplier.gstin">GSTIN {{ st.supplier.gstin }}</span><span v-if="st.supplier.phone"> · {{ st.supplier.phone }}</span>
+            <span v-if="party.gstin">GSTIN {{ party.gstin }}</span><span v-if="party.phone"> · {{ party.phone }}</span>
           </div>
         </div>
         <div class="si-box">
@@ -53,7 +53,7 @@
 
       <table class="si-print-table">
         <thead>
-          <tr><th>Date</th><th>Particulars</th><th>Reference</th><th class="num">Bills (+)</th><th class="num">Paid / returned (−)</th><th class="num">Balance</th></tr>
+          <tr><th>Date</th><th>Particulars</th><th>Reference</th><th class="num">{{ isAgent ? 'Commission (+)' : 'Bills (+)' }}</th><th class="num">{{ isAgent ? 'Paid (−)' : 'Paid / returned (−)' }}</th><th class="num">Balance</th></tr>
         </thead>
         <tbody>
           <tr class="tw-bg-slate-50">
@@ -80,7 +80,7 @@
         </tfoot>
       </table>
 
-      <template v-if="st.open_bills.length">
+      <template v-if="st.open_bills && st.open_bills.length">
         <div class="tw-mt-6 tw-mb-2 tw-font-semibold tw-text-slate-800">Bills still to be paid (as of today)</div>
         <table class="si-print-table">
           <thead><tr><th>Bill</th><th>Your bill no.</th><th>Date</th><th class="num">Age (days)</th><th class="num">Bill amount</th><th class="num">Paid</th><th class="num">Outstanding</th></tr></thead>
@@ -94,7 +94,7 @@
           <tfoot><tr><td colspan="6"><b>Total outstanding</b></td><td class="num"><b>{{ formatINR(openTotal) }}</b></td></tr></tfoot>
         </table>
       </template>
-      <div v-if="Number(st.advance)" class="tw-mt-4 tw-text-sm">Advance paid, not yet used against a bill: <b>{{ formatINR(st.advance) }}</b></div>
+      <div v-if="st.advance && Number(st.advance)" class="tw-mt-4 tw-text-sm">Advance paid, not yet used against a bill: <b>{{ formatINR(st.advance) }}</b></div>
 
       <footer class="tw-mt-10 tw-pt-3 tw-border-t tw-border-slate-300 tw-text-[11px] tw-text-slate-500 tw-flex tw-justify-between">
         <span>Please report any difference within 15 days.</span>
@@ -118,16 +118,21 @@ export default {
       loading: false,
       from: this.$route.query.from || '',
       to: this.$route.query.to || '',
-      ENTRY: { opening: 'Opening balance', purchase: 'Purchase', payment: 'Payment', payment_reversal: 'Payment reversed', supplier_return: 'Goods returned' }
+      ENTRY: { opening: 'Opening balance', purchase: 'Purchase', payment: 'Payment', payment_reversal: 'Payment reversed', supplier_return: 'Goods returned', commission: 'Commission' }
     }
   },
   computed: {
+    isAgent () { return this.$route.meta.party === 'agent' },
+    party () { return this.isAgent ? this.st.agent : this.st.supplier },
     supplierAddress () {
-      const s = this.st.supplier
+      const s = this.party
       return [s.address_line1, s.address_line2, s.city, s.state, s.pincode].filter(Boolean).join(', ')
     },
-    closingLabel () { return Number(this.st.closing_balance) < 0 ? 'Advance with you' : 'Balance we owe you' },
-    openTotal () { return this.st.open_bills.reduce((s, b) => s + Number(b.outstanding), 0).toFixed(2) }
+    closingLabel () {
+      if (this.isAgent) return Number(this.st.closing_balance) < 0 ? 'Paid in advance' : 'Commission due to you'
+      return Number(this.st.closing_balance) < 0 ? 'Advance with you' : 'Balance we owe you'
+    },
+    openTotal () { return (this.st.open_bills || []).reduce((s, b) => s + Number(b.outstanding), 0).toFixed(2) }
   },
   created () {
     let el = document.getElementById(STYLE_ID)
@@ -149,11 +154,11 @@ export default {
         const params = {}
         if (this.from) params.date_from = this.from
         if (this.to) params.date_to = this.to
-        const { data } = await api.get(`/suppliers/${this.$route.params.id}/statement`, { params })
+        const { data } = await api.get(`/${this.isAgent ? 'agents' : 'suppliers'}/${this.$route.params.id}/statement`, { params })
         this.st = data.data
         this.from = this.st.date_from
         this.to = this.st.date_to
-        document.title = `Statement ${this.st.supplier.name} ${this.st.date_from} to ${this.st.date_to}`
+        document.title = `Statement ${this.party.name} ${this.st.date_from} to ${this.st.date_to}`
         this.$router.replace({ query: { from: this.from, to: this.to } }).catch(() => {})
       } catch (err) {
         notifyError(err)
@@ -164,7 +169,7 @@ export default {
     print () { window.print() },
     goBack () {
       if (window.history.length > 1) this.$router.back()
-      else this.$router.push({ name: 'supplier-detail', params: { id: this.$route.params.id } })
+      else this.$router.push({ name: this.isAgent ? 'agent-detail' : 'supplier-detail', params: { id: this.$route.params.id } })
     }
   }
 }

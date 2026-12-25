@@ -6,7 +6,9 @@ Posting (one transaction, row-locked):
   * creates `bundle_count` bundles per line, each with `pieces_per_bundle` pieces, a bundle code
     and an opaque QR token,
   * writes one +pieces 'purchase' stock movement per bundle,
-  * credits the supplier ledger with the purchase total.
+  * credits the supplier ledger with the purchase total,
+  * credits the agent (if bought through one) with the commission: commission_percent of the
+    value before GST (decision Q19).
 A posted purchase is never edited. (Corrections come with purchase returns / adjustments.)
 
 Tax: prices exclude GST. Same state (business vs supplier GST state code) -> CGST + SGST,
@@ -80,6 +82,11 @@ def serialize_purchase(purchase, with_lines=False):
         "tax_total": purchase.tax_total,
         "round_off": purchase.round_off,
         "total": purchase.total,
+        "agent": ({"id": purchase.agent.id, "code": purchase.agent.code, "name": purchase.agent.name}
+                  if purchase.agent else None),
+        "agent_id": purchase.agent_id,
+        "commission_percent": purchase.commission_percent,
+        "commission_amount": purchase.commission_amount,
         "bundle_count": sum(line.bundle_count for line in purchase.lines),
         "total_pieces": sum(line.bundle_count * line.pieces_per_bundle for line in purchase.lines),
         "line_count": len(purchase.lines),
@@ -190,6 +197,26 @@ def recalculate(purchase):
     purchase.cgst_total, purchase.sgst_total, purchase.igst_total = totals["cgst"], totals["sgst"], totals["igst"]
     purchase.tax_total = totals["cgst"] + totals["sgst"] + totals["igst"]
     purchase.total = purchase.subtotal + purchase.tax_total + (purchase.round_off or ZERO)
+    purchase.commission_amount = (_round(purchase.subtotal * (purchase.commission_percent or ZERO) / 100)
+                                  if purchase.agent_id else ZERO)
+
+
+def _apply_agent(business_id, purchase, data):
+    """Set the agent and commission %. Choosing an agent without a % takes the agent's default;
+    clearing the agent clears the commission."""
+    if "agent_id" in data:
+        if data["agent_id"] is None:
+            purchase.agent_id, purchase.agent = None, None
+        elif data["agent_id"] != purchase.agent_id:
+            from . import agent_service
+            agent = agent_service.get_agent(business_id, data["agent_id"], active_only=True)
+            purchase.agent_id, purchase.agent = agent.id, agent
+            if data.get("commission_percent") is None:
+                purchase.commission_percent = agent.commission_percent
+    if data.get("commission_percent") is not None:
+        purchase.commission_percent = data["commission_percent"]
+    if purchase.agent_id is None:
+        purchase.commission_percent = ZERO
 
 
 # --- drafts -----------------------------------------------------------------------------
@@ -204,6 +231,8 @@ def create_draft(business_id, actor, data):
                         created_by_id=actor.id, is_interstate=_is_interstate(business_id, supplier),
                         **{k: v for k, v in data.items() if k in HEADER_FIELDS and v is not None})
     purchase.round_off = data.get("round_off") or ZERO
+    purchase.commission_percent = ZERO
+    _apply_agent(business_id, purchase, data)
     db.session.add(purchase)
     _build_lines(business_id, purchase, data.get("lines", []))
     db.session.flush()
@@ -231,6 +260,7 @@ def update_draft(business_id, purchase_id, data):
             if field == "purchase_date" and data[field] is None:
                 raise ValidationError("Purchase date is required.", {"purchase_date": "This field is required"})
             setattr(purchase, field, data[field] if data[field] is not None or field != "round_off" else ZERO)
+    _apply_agent(business_id, purchase, data)
     if "lines" in data:
         _build_lines(business_id, purchase, data["lines"])
     else:
@@ -281,6 +311,8 @@ def post_purchase(business_id, actor, purchase_id):
             raise BusinessRuleError(f"Set the state (or GSTIN) for supplier {supplier.name} before posting, "
                                     "so CGST/SGST or IGST can be decided.", code="supplier_state_missing")
     _check_duplicate_bill(business_id, supplier.id, purchase.supplier_invoice_no, exclude_id=purchase.id)
+    if purchase.agent is not None and not purchase.agent.is_active:
+        raise BusinessRuleError("The agent is deactivated. Reactivate it or remove the agent from this purchase.")
 
     # Totals are recomputed from the lines at the moment of posting.
     purchase.is_interstate = _is_interstate(business_id, supplier)
@@ -293,12 +325,15 @@ def post_purchase(business_id, actor, purchase_id):
     purchase.posted_by_id = actor.id
 
     bundle_count = 0
+    from . import design_service
     for line in purchase.lines:
+        # Same supplier + design code -> the same Design QR, reused across purchases (decision Q17).
+        design = design_service.get_or_create(business_id, supplier.id, line.product, actor)
         for _ in range(line.bundle_count):
             bundle = Bundle(
                 business_id=business_id, code=next_number(business_id, "bundle"),
                 qr_token=secrets.token_urlsafe(24), product_id=line.product_id, supplier_id=supplier.id,
-                purchase_id=purchase.id, purchase_line_id=line.id,
+                purchase_id=purchase.id, purchase_line_id=line.id, design_qr_id=design.id,
                 pieces_total=line.pieces_per_bundle, pieces_available=line.pieces_per_bundle,
                 purchase_price_per_bundle=line.purchase_price_per_bundle,
                 selling_price_per_bundle=line.selling_price_per_bundle, status="available", received_at=now)
@@ -325,7 +360,13 @@ def post_purchase(business_id, actor, purchase_id):
         from . import supplier_account_service
         supplier_account_service.auto_apply(business_id, supplier.id, actor)  # use any advance paid to this supplier
 
+    if purchase.agent_id and purchase.commission_amount > 0:
+        from . import agent_service
+        agent_service.lock_agent(business_id, purchase.agent_id)
+        agent_service.post_commission(purchase, actor)
+
     audit.record("purchase.posted", entity_type="purchase", entity_id=purchase.id,
-                 details={"number": purchase.number, "bundles": bundle_count, "total": str(purchase.total)})
+                 details={"number": purchase.number, "bundles": bundle_count, "total": str(purchase.total),
+                          "agent_id": purchase.agent_id, "commission": str(purchase.commission_amount)})
     db.session.flush()
     return purchase

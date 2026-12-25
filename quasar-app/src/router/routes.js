@@ -47,6 +47,18 @@ const routes = [
         meta: { title: 'Supplier', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
       },
       {
+        path: 'agents',
+        name: 'agents',
+        component: () => import('@/pages/partners/AgentsPage.vue'),
+        meta: { title: 'Agents', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
+      },
+      {
+        path: 'agents/:id(\\d+)',
+        name: 'agent-detail',
+        component: () => import('@/pages/partners/AgentDetailPage.vue'),
+        meta: { title: 'Agent', section: 'Purchasing', permission: ['suppliers.view', 'supplier_ledger.view'] }
+      },
+      {
         path: 'supplier-bills',
         name: 'supplier-bills',
         component: () => import('@/pages/accounts/SupplierBillsPage.vue'),
@@ -82,6 +94,12 @@ const routes = [
         name: 'bundle-detail',
         component: () => import('@/pages/inventory/BundleDetailPage.vue'),
         meta: { title: 'Bundle', section: 'Stock', permission: 'bundles.view' }
+      },
+      {
+        path: 'designs',
+        name: 'designs',
+        component: () => import('@/pages/inventory/DesignsPage.vue'),
+        meta: { title: 'Design QRs', section: 'Stock', permission: 'bundles.view' }
       },
       {
         path: 'scan',
@@ -251,6 +269,12 @@ const routes = [
     name: 'print-supplier-statement',
     component: () => import('@/pages/accounts/SupplierStatementPage.vue'),
     meta: { title: 'Supplier statement', permission: 'supplier_ledger.view' }
+  },
+  {
+    path: '/print/agent-statement/:id(\\d+)',
+    name: 'print-agent-statement',
+    component: () => import('@/pages/accounts/SupplierStatementPage.vue'),
+    meta: { title: 'Agent statement', permission: 'supplier_ledger.view', party: 'agent' }
   },
   {
     path: '/print/bill/:id(\\d+)',

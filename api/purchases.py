@@ -17,7 +17,7 @@ STATUSES = ("draft", "posted", "cancelled")
 @api_v1.get("/purchases")
 @require_permission("purchases.view")
 def list_purchases():
-    """GET /purchases?page&page_size&q&sort&order&status&supplier_id&date_from&date_to"""
+    """GET /purchases?page&page_size&q&sort&order&status&supplier_id&agent_id&date_from&date_to"""
     def status_filter(stmt, raw):
         if raw not in STATUSES:
             raise ValidationError("Unknown status", {"status": "invalid"})
@@ -33,6 +33,7 @@ def list_purchases():
         filters={
             "status": status_filter,
             "supplier_id": int_filter(Purchase.supplier_id, "supplier_id"),
+            "agent_id": int_filter(Purchase.agent_id, "agent_id"),
             "date_from": date_filter(Purchase.purchase_date, "date_from", ">="),
             "date_to": date_filter(Purchase.purchase_date, "date_to", "<="),
         },
@@ -72,6 +73,8 @@ def _purchase_body(creating):
          .string("supplier_invoice_no", max_length=50)
          .date("supplier_invoice_date")
          .date("purchase_date")
+         .ref("agent_id")
+         .decimal("commission_percent", minimum=0, maximum=100)
          .decimal("round_off", minimum=-0.99, maximum=0.99)
          .string("notes", max_length=2000))
     lines = _lines(body, v.errors)

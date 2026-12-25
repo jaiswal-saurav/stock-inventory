@@ -15,6 +15,28 @@ OPEN_BUNDLE_STATUSES = ("available", "partially_sold")
 LABEL_LAYOUTS = ("thermal_50x25", "thermal_75x50", "a4_24")
 
 
+class DesignQr(BusinessScopedMixin, BaseModel):
+    """One QR per supplier ("company") + design code (decision Q17, 25 Dec 2026). Every bundle of that
+    design from that supplier carries it; billing scans it, picks the colour and takes pieces from the
+    oldest bundle first. Bundles keep their own code and QR for stock tracking."""
+
+    __tablename__ = "design_qrs"
+    __table_args__ = (
+        db.UniqueConstraint("business_id", "supplier_id", "design_key", name="uq_design_qrs_supplier_design"),
+    )
+
+    business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
+    supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="RESTRICT"), nullable=False, index=True)
+    design_code = db.Column(db.String(50), nullable=False)   # as first entered, for display
+    design_key = db.Column(db.String(50), nullable=False)    # upper-case, spaces removed: the match key
+    token = db.Column(db.String(64), nullable=False, unique=True)
+    print_count = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    last_printed_at = db.Column(db.DateTime(timezone=True))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+
+    supplier = db.relationship("Supplier", lazy="joined")
+
+
 class Bundle(BusinessScopedMixin, BaseModel):
     __tablename__ = "bundles"
     __table_args__ = (
@@ -38,6 +60,7 @@ class Bundle(BusinessScopedMixin, BaseModel):
     parent_bundle_id = db.Column(db.Integer, db.ForeignKey("bundles.id", ondelete="RESTRICT"), index=True)
     product_id = db.Column(db.Integer, db.ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True)
     supplier_id = db.Column(db.Integer, db.ForeignKey("suppliers.id", ondelete="RESTRICT"), index=True)
+    design_qr_id = db.Column(db.Integer, db.ForeignKey("design_qrs.id", ondelete="RESTRICT"), index=True)
     purchase_id = db.Column(db.Integer, db.ForeignKey("purchases.id", ondelete="RESTRICT"), index=True)
     purchase_line_id = db.Column(db.Integer, db.ForeignKey("purchase_lines.id", ondelete="RESTRICT"))
     pieces_total = db.Column(db.Integer, nullable=False)
@@ -62,6 +85,7 @@ class Bundle(BusinessScopedMixin, BaseModel):
     supplier = db.relationship("Supplier")
     purchase = db.relationship("Purchase")
     parent = db.relationship("Bundle", remote_side="Bundle.id")
+    design_qr = db.relationship("DesignQr")
 
 
 class BundleQrCode(BusinessScopedMixin, db.Model):
@@ -88,17 +112,22 @@ class BundleQrCode(BusinessScopedMixin, db.Model):
 
 
 class QrPrintLog(BusinessScopedMixin, db.Model):
-    """Append-only (a database trigger blocks UPDATE/DELETE): one row per bundle per print."""
+    """Append-only (a database trigger blocks UPDATE/DELETE): one row per label printed: a bundle's
+    label (with its bundle QR or its design QR, qr_kind) or a design label on its own."""
 
     __tablename__ = "qr_print_logs"
     __table_args__ = (
         db.CheckConstraint("copies BETWEEN 1 AND 20", name="copies_range"),
+        db.CheckConstraint("qr_kind IN ('bundle', 'design')", name="qr_kind_valid"),
+        db.CheckConstraint("bundle_id IS NOT NULL OR design_qr_id IS NOT NULL", name="bundle_or_design"),
     )
 
     id = db.Column(db.BigInteger, primary_key=True)
     business_id = db.Column(db.Integer, db.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True)
-    bundle_id = db.Column(db.Integer, db.ForeignKey("bundles.id", ondelete="RESTRICT"), nullable=False, index=True)
-    qr_code_id = db.Column(db.BigInteger, db.ForeignKey("bundle_qr_codes.id", ondelete="RESTRICT"), nullable=False)
+    bundle_id = db.Column(db.Integer, db.ForeignKey("bundles.id", ondelete="RESTRICT"), index=True)
+    qr_code_id = db.Column(db.BigInteger, db.ForeignKey("bundle_qr_codes.id", ondelete="RESTRICT"))
+    design_qr_id = db.Column(db.Integer, db.ForeignKey("design_qrs.id", ondelete="RESTRICT"), index=True)
+    qr_kind = db.Column(db.String(10), nullable=False, default="bundle", server_default="bundle")
     layout = db.Column(db.String(20), nullable=False)
     copies = db.Column(db.Integer, nullable=False, default=1)
     is_reprint = db.Column(db.Boolean, nullable=False, default=False)

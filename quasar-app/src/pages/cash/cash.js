@@ -7,6 +7,8 @@ export const SOURCE = {
   refund: ['Refund', 'info'],
   supplier_payment: ['Supplier payment', 'warning'],
   supplier_payment_reversal: ['Supplier payment reversed', 'danger'],
+  agent_payment: ['Agent commission paid', 'warning'],
+  agent_payment_reversal: ['Agent payment reversed', 'danger'],
   expense: ['Expense', 'brand'],
   expense_reversal: ['Expense reversed', 'danger'],
   transfer: ['Bank transfer', 'neutral'],

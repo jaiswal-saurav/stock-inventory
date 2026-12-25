@@ -7,9 +7,12 @@ Lifecycle
   dispatch   reserved pieces become sold. Customer pickup = delivered at once.
   cancel     before dispatch only: reservations released. After dispatch, goods come back
              through a return / credit note (Phase 6).
-  amend      before dispatch only, by Owner or Manager: a new draft linked to the original.
-             Confirming it cancels the original and reserves the new lines in one transaction,
-             so the original stays valid until the replacement is ready.
+  edit       (decision Q18) Owner / Manager (invoices.edit), at any stage, even after dispatch: a
+             draft copy linked to the bill. Confirming it with a reason applies the changes to the
+             bill itself, which keeps its number; the version it replaces is kept (InvoiceRevision).
+             Stock moves by the difference (reservations before dispatch, sold pieces after), the
+             customer ledger re-posts the bill and money already on it moves to the new total.
+             Pieces already returned can't be removed. The original stays valid until then.
 
 Pricing (decisions 25 Dec 2026)
   * Rates are per piece. A line's list amount is the bundle selling price / pieces in the bundle
@@ -26,13 +29,16 @@ Pricing (decisions 25 Dec 2026)
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+import json
+
 from models import (
-    DELIVERY_STATUSES, Bundle, Business, BusinessSettings, Customer, Invoice, InvoiceEvent, InvoiceLine, db, utcnow,
+    DELIVERY_STATUSES, Bundle, Business, BusinessSettings, Customer, GoodsReturn, GoodsReturnLine, Invoice,
+    InvoiceEvent, InvoiceLine, InvoiceRevision, db, utcnow,
 )
 from utils.http import BusinessRuleError, Conflict, Forbidden, NotFound, ValidationError
 from utils.india import STATES, rupees_in_words
 
-from . import audit, customer_account_service, inventory_service
+from . import audit, customer_account_service, inventory_service, stock
 from .catalog_service import _iso
 from .clock import business_today
 from .sequences import next_number
@@ -43,6 +49,7 @@ ZERO = Decimal("0.00")
 MAX_LINES = 300
 
 OPEN_ORDER = ("confirmed", "processing")
+EDITABLE_ORDER = ("confirmed", "processing", "completed")
 BEFORE_DISPATCH = ("in_shop", "ready_for_dispatch")
 AFTER_DISPATCH = ("dispatched", "on_the_way", "reached_destination")
 DOC_LABELS = {"tax_invoice": "Tax invoice", "estimate": "Estimate"}
@@ -131,6 +138,8 @@ def serialize_invoice(invoice, with_lines=False, with_cost=False):
         "notes": invoice.notes, "cancel_reason": invoice.cancel_reason,
         "replaces_invoice_id": invoice.replaces_invoice_id,
         "replaces_number": invoice.replaces.number if invoice.replaces_invoice_id else None,
+        "revision_no": invoice.revision_no, "revised_at": _iso(invoice.revised_at),
+        "revised_by": _name(invoice.revised_by),
         "created_at": _iso(invoice.created_at), "updated_at": _iso(invoice.updated_at),
         "created_by": _name(invoice.created_by),
         "confirmed_at": _iso(invoice.confirmed_at), "confirmed_by": _name(invoice.confirmed_by),
@@ -149,6 +158,7 @@ def invoice_detail(business_id, invoice, with_cost=False):
     data = serialize_invoice(invoice, with_lines=True, with_cost=with_cost)
     data["hsn_summary"] = hsn_summary(invoice)
     data["amount_in_words"] = rupees_in_words(invoice.total)
+    data["print_format"] = _settings(business_id).bill_print_format
     business = db.session.get(Business, business_id)
     data["seller"] = {
         "name": business.name, "legal_name": business.legal_name, "gstin": business.gstin, "phone": business.phone,
@@ -162,6 +172,13 @@ def invoice_detail(business_id, invoice, with_cost=False):
         .where(Invoice.replaces_invoice_id == invoice.id, Invoice.order_status != "cancelled")).first()
     data["replaced_by"] = ({"id": replaced_by.id, "number": replaced_by.number, "status": replaced_by.order_status}
                            if replaced_by else None)
+    if invoice.order_status == "draft" and invoice.replaces_invoice_id:
+        original = invoice.replaces
+        data["editing"] = {"id": original.id, "number": original.number, "revision_no": original.revision_no,
+                           "total": original.total, "invoice_date": _iso(original.invoice_date),
+                           "dispatched": original.delivery_status not in BEFORE_DISPATCH,
+                           "returned_pieces": {str(k): int(v) for k, v in _returned_by_bundle(original).items()}}
+    data["revisions"] = [serialize_revision(r) for r in revisions(invoice.id)] if invoice.revision_no > 1 else []
     # Phase 6: what settled the bill, and goods returned against it.
     data["settlements"], data["returns"] = [], []
     if invoice.order_status != "draft":
@@ -169,7 +186,7 @@ def invoice_detail(business_id, invoice, with_cost=False):
         bill = customer_account_service.invoice_entry(invoice)
         if bill is not None:
             data["settlements"] = [a for a in customer_account_service.allocations_for_entry(bill.id, "bill")
-                                   if not a["voided"] and a["entry_type"] != "invoice_cancel"]
+                                   if not a["voided"] and a["entry_type"] not in ("invoice_cancel", "invoice_revision")]
         returned = return_service.approved_pieces(invoice.id)
         for line in data["lines"]:
             line["returned_pieces"] = int(returned.get(line["id"], 0))
@@ -232,14 +249,38 @@ def _settings(business_id):
 
 
 def _held_by(invoice_id):
-    """Pieces per bundle that an invoice still holds reserved (used when amending it)."""
+    """Pieces per bundle a bill being edited already holds: reserved before dispatch, sold after
+    (those can stay on the edited bill without taking more stock)."""
     if not invoice_id:
         return {}
+    original = db.session.get(Invoice, invoice_id)
+    dispatched = original.delivery_status not in BEFORE_DISPATCH
     held = {}
     for line in db.session.execute(db.select(InvoiceLine).where(InvoiceLine.invoice_id == invoice_id)).scalars():
-        if line.reservation is not None and line.reservation.status == "active":
+        if dispatched:
+            held[line.bundle_id] = held.get(line.bundle_id, 0) + line.pieces
+        elif line.reservation is not None and line.reservation.status == "active":
             held[line.bundle_id] = held.get(line.bundle_id, 0) + line.reservation.pieces
     return held
+
+
+def _kept_prices(invoice_id):
+    """Bundle price each line of the bill being edited was sold at: an edit keeps it for those bundles."""
+    if not invoice_id:
+        return {}
+    return dict(db.session.execute(db.select(InvoiceLine.bundle_id, InvoiceLine.list_price_per_bundle)
+                                   .where(InvoiceLine.invoice_id == invoice_id)).all())
+
+
+def _returned_by_bundle(invoice):
+    """Approved returned pieces per bundle of a bill."""
+    from . import return_service
+    returned = return_service.approved_pieces(invoice.id)
+    out = {}
+    for line in invoice.lines:
+        if returned.get(line.id):
+            out[line.bundle_id] = out.get(line.bundle_id, 0) + int(returned[line.id])
+    return out
 
 
 # --- lines and amounts ------------------------------------------------------------------
@@ -248,8 +289,9 @@ def _list_amount(price_per_bundle, pieces, pieces_total):
     return _round(Decimal(price_per_bundle) * pieces / pieces_total)
 
 
-def _build_lines(business_id, invoice, lines_data, lock=False):
-    """Replace the invoice's lines from validated input; snapshot bundle price, cost, HSN and GST."""
+def _build_lines(business_id, invoice, lines_data, lock=False, held=None):
+    """Replace the invoice's lines from validated input; snapshot bundle price, cost, HSN and GST.
+    held: pieces per bundle already held for this bill (default: what the bill being edited holds)."""
     if len(lines_data) > MAX_LINES:
         raise ValidationError(f"An invoice can have at most {MAX_LINES} lines.", {"lines": "too_many"})
     ids = [line["bundle_id"] for line in lines_data]
@@ -263,7 +305,8 @@ def _build_lines(business_id, invoice, lines_data, lock=False):
     if lock:
         stmt = stmt.execution_options(populate_existing=True).with_for_update(of=Bundle)
     bundles = {b.id: b for b in db.session.execute(stmt).unique().scalars()}
-    held = _held_by(invoice.replaces_invoice_id)
+    held = _held_by(invoice.replaces_invoice_id) if held is None else held
+    kept = _kept_prices(invoice.replaces_invoice_id)
     for i, line in enumerate(lines_data):
         bundle = bundles.get(line["bundle_id"])
         if bundle is None:
@@ -287,6 +330,9 @@ def _build_lines(business_id, invoice, lines_data, lock=False):
                           product_id=bundle.product_id, product=bundle.product, pieces=line["pieces"],
                           discount_percent=line.get("discount_percent") or ZERO)
         _snapshot(new, bundle)
+        if bundle.id in kept:  # editing a bill: bundles already on it keep the price they were sold at
+            new.list_price_per_bundle = kept[bundle.id]
+            new.list_amount = _list_amount(kept[bundle.id], new.pieces, bundle.pieces_total)
         list_rate = _round(new.list_amount / new.pieces)
         rate = line.get("rate_per_piece")
         new.rate_overridden = rate is not None and rate != list_rate
@@ -463,6 +509,9 @@ def update_draft(business_id, actor, invoice_id, data, can_override):
             value = data[field]
             if field == "doc_type":
                 value = value or "tax_invoice"
+                if invoice.replaces_invoice_id and value != invoice.doc_type:
+                    raise ValidationError("An edited bill keeps its type.",
+                                          {"doc_type": "Can't change the type of a confirmed bill"})
             elif field == "bill_discount":
                 value = value or ZERO
             elif field == "invoice_date" and value is None:
@@ -514,37 +563,58 @@ def _release_all(business_id, actor, invoice, note):
             inventory_service.release(business_id, actor, line.reservation_id, note=note)
 
 
-def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit_override=False, credit_reason=None,
-            payment=None):
-    """payment: optional money taken at the counter {amount, payment_method_id, reference_no} (needs
-    payments.create, checked by the API). It counts against the credit limit check."""
-    invoice = get_invoice(business_id, invoice_id, for_update=True)
-    if invoice.order_status != "draft":
-        raise Conflict(f"This bill was already confirmed as {invoice.number}.", code="already_confirmed")
+def _confirm_checks(business_id, invoice):
     if not invoice.lines:
         raise BusinessRuleError("Add at least one bundle before confirming.")
     if invoice.customer_id is None:
         raise BusinessRuleError("Choose the customer before confirming.", code="customer_required")
-    customer = invoice.customer
-    if not customer.is_active:
+    if not invoice.customer.is_active:
         raise BusinessRuleError("The customer is deactivated. Reactivate it or choose another customer.")
     business = db.session.get(Business, business_id)
     if invoice.doc_type == "tax_invoice" and any(line.product.gst_rate > 0 for line in invoice.lines) \
             and not business.state_code:
         raise BusinessRuleError("Set your business's GST state in Business settings before issuing tax invoices.",
                                 code="business_state_missing")
+    return business
 
-    original = None
+
+def _credit_terms(business_id, invoice, customer, new_amount, released, can_credit_override, credit_reason, actor):
+    """Credit limit check for a bill being confirmed (bundles are locked; the customer next)."""
+    over = customer_account_service.credit_check(business_id, customer, new_amount, released=released)
+    if over is not None:
+        if not can_credit_override:
+            raise Forbidden(f"This bill takes {customer.name} over their credit limit of ₹{customer.credit_limit:,.2f} "
+                            f"by ₹{Decimal(over['over_by']):,.2f}. Take a payment, or ask the owner or manager.",
+                            details=over, code="credit_limit_exceeded")
+        if not credit_reason:
+            # Same code as the staff block, with the figures, so the screen can show them and ask for the reason.
+            raise ValidationError("Give a reason for going over the credit limit.",
+                                  {**over, "credit_override_reason": "Required when over the credit limit"},
+                                  code="credit_limit_exceeded")
+        invoice.credit_override_reason, invoice.credit_override_by_id = credit_reason, actor.id
+    else:
+        invoice.credit_override_reason = invoice.credit_override_by_id = None
+
+
+def _copy_customer(business_id, invoice, customer, business):
+    invoice.customer_name, invoice.customer_phone = customer.name, customer.phone
+    invoice.customer_gstin, invoice.customer_address = customer.gstin, _address(customer)
+    invoice.place_of_supply = customer.state_code or business.state_code
+
+
+def confirm(business_id, actor, invoice_id, can_override, can_edit=False, can_credit_override=False,
+            credit_reason=None, payment=None, edit_reason=None):
+    """payment: optional money taken at the counter {amount, payment_method_id, reference_no} (needs
+    payments.create, checked by the API). It counts against the credit limit check.
+    A draft made by edit() is applied to the bill it edits (see _confirm_edit) and that bill is returned."""
+    invoice = get_invoice(business_id, invoice_id, for_update=True)
+    if invoice.order_status != "draft":
+        raise Conflict(f"This bill was already confirmed as {invoice.number}.", code="already_confirmed")
     if invoice.replaces_invoice_id:
-        if not can_cancel:
-            raise Forbidden("Confirming an amended bill cancels the original; that needs permission to cancel bills.")
-        original = get_invoice(business_id, invoice.replaces_invoice_id, for_update=True)
-        if original.order_status not in OPEN_ORDER or original.delivery_status not in BEFORE_DISPATCH:
-            raise Conflict(f"The original bill {original.number} is no longer open "
-                           f"({original.order_status}, {original.delivery_status.replace('_', ' ')}).",
-                           code="original_not_open")
-        # Free the original's pieces first so the new lines can take them.
-        _release_all(business_id, actor, original, note=f"Replaced by amended bill (draft #{invoice.id})")
+        return _confirm_edit(business_id, actor, invoice, can_override, can_edit, can_credit_override,
+                             credit_reason, payment, edit_reason)
+    business = _confirm_checks(business_id, invoice)
+    customer = invoice.customer
 
     # Re-read bundle prices and stock under lock; amounts are frozen from here on.
     invoice.is_interstate = _is_interstate(business_id, customer)
@@ -552,15 +622,11 @@ def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit
                    "rate_per_piece": line.rate_per_piece if line.rate_overridden else None}
                   for line in invoice.lines]
     approved = _approved_terms(invoice)
-    replaces, invoice.replaces_invoice_id = invoice.replaces_invoice_id, None  # stock already freed above
     _build_lines(business_id, invoice, lines_data, lock=True)
-    invoice.replaces_invoice_id = replaces
     _apply_override(business_id, invoice, actor, can_override, approved)
 
     invoice.number = next_number(business_id, "invoice" if invoice.doc_type == "tax_invoice" else "estimate")
-    invoice.customer_name, invoice.customer_phone = customer.name, customer.phone
-    invoice.customer_gstin, invoice.customer_address = customer.gstin, _address(customer)
-    invoice.place_of_supply = customer.state_code or business.state_code
+    _copy_customer(business_id, invoice, customer, business)
     if invoice.due_date is None:
         invoice.due_date = invoice.invoice_date + timedelta(days=_settings(business_id).default_invoice_due_days)
     for line in sorted(invoice.lines, key=lambda line: line.bundle_id):
@@ -577,30 +643,9 @@ def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit
     received = payment["amount"] if payment else Decimal("0")
     if payment and received > invoice.total:
         raise ValidationError("The amount received is more than the bill.", {"payment.amount": "More than the bill"})
-    over = customer_account_service.credit_check(business_id, customer, invoice.total - received,
-                                                 released=original.total if original is not None else Decimal("0"))
-    if over is not None:
-        if not can_credit_override:
-            raise Forbidden(f"This bill takes {customer.name} over their credit limit of ₹{customer.credit_limit:,.2f} "
-                            f"by ₹{Decimal(over['over_by']):,.2f}. Take a payment, or ask the owner or manager.",
-                            details=over, code="credit_limit_exceeded")
-        if not credit_reason:
-            # Same code as the staff block, with the figures, so the screen can show them and ask for the reason.
-            raise ValidationError("Give a reason for going over the credit limit.",
-                                  {**over, "credit_override_reason": "Required when over the credit limit"},
-                                  code="credit_limit_exceeded")
-        invoice.credit_override_reason, invoice.credit_override_by_id = credit_reason, actor.id
-    else:
-        invoice.credit_override_reason = invoice.credit_override_by_id = None
+    _credit_terms(business_id, invoice, customer, invoice.total - received, ZERO, can_credit_override,
+                  credit_reason, actor)
     customer_account_service.post_invoice(invoice, actor)
-
-    if original is not None:
-        original.cancel_reason = f"Replaced by {invoice.number}"
-        original.cancelled_at, original.cancelled_by_id = now, actor.id
-        _set_order(original, actor, "cancelled", f"Replaced by {invoice.number}")
-        audit.record("invoice.cancelled", entity_type="invoice", entity_id=original.id,
-                     details={"number": original.number, "replaced_by": invoice.number})
-        customer_account_service.cancel_invoice(original, actor, f"replaced by {invoice.number}", replacement=invoice)
     if payment:
         customer_account_service.create_payment(business_id, actor, {
             "customer_id": customer.id, "amount": received, "payment_method_id": payment["payment_method_id"],
@@ -610,10 +655,181 @@ def confirm(business_id, actor, invoice_id, can_override, can_cancel, can_credit
         customer_account_service.settle(business_id, customer.id, actor)
     audit.record("invoice.confirmed", entity_type="invoice", entity_id=invoice.id,
                  details={"number": invoice.number, "total": str(invoice.total),
-                          "override": invoice.override_reason if invoice.override_by_id else None,
-                          "replaces": original.number if original else None})
+                          "override": invoice.override_reason if invoice.override_by_id else None})
     db.session.flush()
     return invoice
+
+
+# --- editing a confirmed bill (same number) -----------------------------------------------
+
+LINE_COPY = ("line_no", "pieces", "bundle_pieces_total", "list_price_per_bundle", "list_amount", "rate_per_piece",
+             "rate_overridden", "discount_percent", "hsn_code", "gst_rate", "cost_amount")
+HEADER_COPY = ("invoice_date", "due_date", "bill_discount", "notes", "override_reason", "override_by_id",
+               "delivery_address", "is_interstate")
+
+
+def _jsonable(data):
+    return json.loads(json.dumps(data, default=str))
+
+
+def _open_return(invoice_id):
+    return db.session.execute(db.select(GoodsReturn.number).where(
+        GoodsReturn.invoice_id == invoice_id, GoodsReturn.status == "draft").limit(1)).scalar_one_or_none()
+
+
+def _editable(original):
+    if original.order_status not in EDITABLE_ORDER:
+        raise Conflict(f"This bill is {original.order_status} and can't be edited.", code="not_editable")
+    open_return = _open_return(original.id)
+    if open_return:
+        raise Conflict(f"Goods return {open_return} on this bill is still open. Approve or cancel it first.",
+                       details={"return": open_return}, code="return_open")
+
+
+def _confirm_edit(business_id, actor, draft, can_override, can_edit, can_credit_override, credit_reason, payment,
+                  reason):
+    if not can_edit:
+        raise Forbidden("Editing a confirmed bill needs the owner or a manager.", code="edit_not_allowed")
+    if payment:
+        raise ValidationError("Take money with a receipt after saving the edit.", {"payment": "Not on an edit"})
+    if not reason:
+        raise ValidationError("Give a reason for editing the bill.", {"edit_reason": "Required to edit a bill"})
+    original = get_invoice(business_id, draft.replaces_invoice_id, for_update=True)
+    _editable(original)
+    if draft.doc_type != original.doc_type:
+        raise ValidationError("An edited bill keeps its type.", {"doc_type": "Can't change the type"})
+    business = _confirm_checks(business_id, draft)
+    customer = draft.customer
+    dispatched = original.delivery_status not in BEFORE_DISPATCH
+
+    # Returned pieces stay on the bill: a line with returns can't go below what was returned.
+    returned = _returned_by_bundle(original)
+    wanted = {line.bundle_id: line.pieces for line in draft.lines}
+    errors = {}
+    for bundle_id, pieces in returned.items():
+        if wanted.get(bundle_id, 0) < pieces:
+            code = next(line.bundle.code for line in original.lines if line.bundle_id == bundle_id)
+            errors[f"bundle.{bundle_id}"] = f"{pieces} pieces of bundle {code} were returned; keep at least {pieces}"
+    if errors:
+        raise ValidationError("Pieces already returned can't be taken off the bill.", errors, code="returned_pieces")
+    removed = [line for line in original.lines if line.bundle_id not in wanted]
+    if removed:
+        on_return = db.session.execute(db.select(GoodsReturnLine.invoice_line_id).where(
+            GoodsReturnLine.invoice_line_id.in_([line.id for line in removed])).limit(1)).first()
+        if on_return:
+            raise ValidationError("A bundle that was on a goods return (even a cancelled one) can't be removed.",
+                                  {"lines": "Keep that bundle on the bill"}, code="returned_pieces")
+
+    # Lock every bundle involved, in id order, before moving any stock.
+    for bundle_id in sorted(set(wanted) | {line.bundle_id for line in original.lines}):
+        inventory_service.get_bundle(business_id, bundle_id, for_update=True)
+    snapshot = _jsonable({**serialize_invoice(original, with_lines=True, with_cost=True),
+                          "hsn_summary": hsn_summary(original)})
+    old_total, old_customer_id = original.total, original.customer_id
+    old_pieces = {}
+    for line in original.lines:
+        old_pieces[line.bundle_id] = old_pieces.get(line.bundle_id, 0) + line.pieces
+    if not dispatched:
+        _release_all(business_id, actor, original, note=f"Bill {original.number} edited")
+
+    # Re-check the draft against stock under lock: what the bill already holds can stay on it.
+    draft.is_interstate = _is_interstate(business_id, customer)
+    lines_data = [{"bundle_id": line.bundle_id, "pieces": line.pieces, "discount_percent": line.discount_percent,
+                   "rate_per_piece": line.rate_per_piece if line.rate_overridden else None}
+                  for line in draft.lines]
+    approved = _approved_terms(draft)
+    _build_lines(business_id, draft, lines_data, lock=True, held=old_pieces if dispatched else {})
+    _apply_override(business_id, draft, actor, can_override, approved)
+
+    # Apply the draft to the bill: header, customer, then lines matched by bundle (returns point at lines).
+    for field in HEADER_COPY:
+        setattr(original, field, getattr(draft, field))
+    if original.due_date is None:
+        original.due_date = original.invoice_date + timedelta(days=_settings(business_id).default_invoice_due_days)
+    original.customer_id, original.customer = customer.id, customer
+    _copy_customer(business_id, original, customer, business)
+    by_bundle = {line.bundle_id: line for line in original.lines}
+    for line in removed:
+        original.lines.remove(line)
+    db.session.flush()
+    for src in draft.lines:
+        line = by_bundle.get(src.bundle_id)
+        if line is None:
+            line = InvoiceLine(business_id=business_id, bundle_id=src.bundle_id, bundle=src.bundle,
+                               product_id=src.product_id, product=src.product)
+            original.lines.append(line)
+        for field in LINE_COPY:
+            setattr(line, field, getattr(src, field))
+    original.lines.sort(key=lambda line: line.line_no)
+    recalculate(original)
+    db.session.flush()
+
+    # Stock by the difference.
+    note = f"Bill {original.number} edited"
+    if dispatched:
+        for bundle_id in sorted(set(wanted) | set(old_pieces)):
+            delta = wanted.get(bundle_id, 0) - old_pieces.get(bundle_id, 0)
+            if delta == 0:
+                continue
+            bundle = inventory_service.get_bundle(business_id, bundle_id, for_update=True)
+            from_bucket, to_bucket = ("available", "sold") if delta > 0 else ("sold", "available")
+            stock.move(bundle, from_bucket, to_bucket, abs(delta), movement_type="bill_edit", actor=actor,
+                       reference_type="invoice", reference_id=original.id, note=note)
+        for line in original.lines:
+            if line.reservation is None or line.reservation.status != "consumed":
+                line.reservation_id = None
+    else:
+        for line in sorted(original.lines, key=lambda line: line.bundle_id):
+            res = inventory_service.reserve(business_id, actor, line.bundle_id, line.pieces, "invoice", original.id,
+                                            note=note)
+            line.reservation_id = res.id
+
+    # Money: lock both customers (id order), check the credit limit, re-post the bill.
+    for customer_id in sorted({old_customer_id, customer.id}):
+        customer_account_service.lock_customer(business_id, customer_id)
+    released = old_total if old_customer_id == customer.id else ZERO
+    _credit_terms(business_id, original, customer, original.total, released, can_credit_override, credit_reason,
+                  actor)
+
+    db.session.add(InvoiceRevision(business_id=business_id, invoice_id=original.id, revision_no=original.revision_no,
+                                   snapshot=snapshot, total_before=old_total, total_after=original.total,
+                                   reason=reason, created_by_id=actor.id))
+    original.revision_no += 1
+    original.revised_at, original.revised_by_id = utcnow(), actor.id
+    customer_account_service.revise_invoice(original, actor, reason)
+    _event(original, actor, "edit", original.order_status, original.order_status,
+           f"Edited (version {original.revision_no}): {reason}",
+           {"total_before": str(old_total), "total_after": str(original.total),
+            "customer_before": old_customer_id if old_customer_id != customer.id else None})
+    audit.record("invoice.edited", entity_type="invoice", entity_id=original.id,
+                 details={"number": original.number, "version": original.revision_no, "reason": reason,
+                          "total_before": str(old_total), "total_after": str(original.total),
+                          "dispatched": dispatched})
+    db.session.delete(draft)
+    db.session.flush()
+    return original
+
+
+def revisions(invoice_id):
+    return db.session.execute(db.select(InvoiceRevision).where(InvoiceRevision.invoice_id == invoice_id)
+                              .order_by(InvoiceRevision.revision_no)).scalars().all()
+
+
+def serialize_revision(r, with_snapshot=False):
+    data = {"id": r.id, "revision_no": r.revision_no, "total_before": r.total_before, "total_after": r.total_after,
+            "reason": r.reason, "created_at": _iso(r.created_at), "created_by": _name(r.created_by)}
+    if with_snapshot:
+        data["snapshot"] = r.snapshot
+    return data
+
+
+def get_revision(business_id, invoice_id, revision_no):
+    r = db.session.execute(db.select(InvoiceRevision).where(
+        InvoiceRevision.business_id == business_id, InvoiceRevision.invoice_id == invoice_id,
+        InvoiceRevision.revision_no == revision_no)).scalar_one_or_none()
+    if r is None:
+        raise NotFound("That version of the bill was not found.")
+    return r
 
 
 DISPATCH_FIELDS = ("transporter", "tracking_no", "vehicle_no", "delivery_address", "expected_delivery_date")
@@ -680,18 +896,18 @@ def cancel(business_id, actor, invoice_id, reason):
     return invoice
 
 
-def amend(business_id, actor, invoice_id):
-    """Start a corrected copy of a confirmed, undispatched bill. The original stays until it's confirmed."""
+def edit(business_id, actor, invoice_id):
+    """Start editing a confirmed bill: a draft copy linked to it. The bill stays as it is until the
+    draft is confirmed with a reason (then it keeps its number). Any stage, even after dispatch."""
     original = get_invoice(business_id, invoice_id, for_update=True)
-    if original.order_status not in OPEN_ORDER or original.delivery_status not in BEFORE_DISPATCH:
-        raise Conflict("Only confirmed bills that haven't been dispatched can be amended.", code="not_amendable")
+    _editable(original)
     existing = _open_amendment(original.id)
     if existing is not None:
-        raise Conflict("An amendment of this bill is already open.", details={"invoice_id": existing.id},
-                       code="amendment_open")
+        raise Conflict("This bill is already being edited.", details={"invoice_id": existing.id},
+                       code="edit_open")
     draft = Invoice(business_id=business_id, doc_type=original.doc_type, customer_id=original.customer_id,
-                    customer=original.customer, order_status="draft", invoice_date=business_today(business_id),
-                    bill_discount=original.bill_discount, notes=original.notes,
+                    customer=original.customer, order_status="draft", invoice_date=original.invoice_date,
+                    due_date=original.due_date, bill_discount=original.bill_discount, notes=original.notes,
                     override_reason=original.override_reason, override_by_id=original.override_by_id,
                     delivery_address=original.delivery_address, is_interstate=original.is_interstate,
                     replaces_invoice_id=original.id, created_by_id=actor.id)
@@ -706,8 +922,8 @@ def amend(business_id, actor, invoice_id):
             cost_amount=line.cost_amount))
     recalculate(draft)
     db.session.flush()
-    audit.record("invoice.amendment_started", entity_type="invoice", entity_id=draft.id,
-                 details={"replaces": original.number})
+    audit.record("invoice.edit_started", entity_type="invoice", entity_id=draft.id,
+                 details={"invoice": original.number})
     return draft
 
 

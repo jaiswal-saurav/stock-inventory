@@ -134,11 +134,13 @@ def delete_invoice(invoice_id):
 @require_permission("invoices.confirm")
 @atomic_idempotent
 def confirm_invoice(invoice_id):
-    """Body (all optional): credit_override_reason; payment {amount, payment_method_id, reference_no}."""
+    """Body (all optional): credit_override_reason; payment {amount, payment_method_id, reference_no};
+    edit_reason (required when the draft edits a confirmed bill; the bill keeps its number and is returned)."""
     body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         raise ValidationError("Request body must be a JSON object")
-    data = Validator(body).string("credit_override_reason", max_length=255).validate()
+    data = (Validator(body).string("credit_override_reason", max_length=255)
+            .string("edit_reason", max_length=255).validate())
     payment = None
     if body.get("payment"):
         if not has_permission("payments.create"):
@@ -147,8 +149,8 @@ def confirm_invoice(invoice_id):
         payment = (Validator(raw).decimal("amount", required=True, minimum=0.01, maximum=999999999)
                    .ref("payment_method_id", required=True).string("reference_no", max_length=50).validate())
     invoice = invoice_service.confirm(g.business_id, g.user, invoice_id, has_permission("prices.override"),
-                                      has_permission("invoices.cancel"), has_permission("credit.override"),
-                                      data.get("credit_override_reason"), payment)
+                                      has_permission("invoices.edit"), has_permission("credit.override"),
+                                      data.get("credit_override_reason"), payment, data.get("edit_reason"))
     return ok(_detail(invoice))
 
 
@@ -184,14 +186,37 @@ def cancel_invoice(invoice_id):
     return ok(_detail(invoice))
 
 
-@api_v1.post("/invoices/<int:invoice_id>/amend")
-@require_permission("invoices.cancel")
+@api_v1.post("/invoices/<int:invoice_id>/edit")
+@require_permission("invoices.edit")
 @atomic_idempotent
-def amend_invoice(invoice_id):
+def edit_invoice(invoice_id):
+    """Start editing a confirmed bill (decision Q18): returns a draft copy; confirm it with edit_reason."""
     if not has_permission("invoices.create"):
         raise Forbidden("You don't have permission to create bills.")
-    draft = invoice_service.amend(g.business_id, g.user, invoice_id)
+    draft = invoice_service.edit(g.business_id, g.user, invoice_id)
     return ok(_detail(draft), 201)
+
+
+@api_v1.get("/invoices/<int:invoice_id>/revisions")
+@require_permission("invoices.view", "orders.view")
+def invoice_revisions(invoice_id):
+    invoice = invoice_service.get_invoice(g.business_id, invoice_id)
+    return ok([invoice_service.serialize_revision(r) for r in invoice_service.revisions(invoice.id)])
+
+
+@api_v1.get("/invoices/<int:invoice_id>/revisions/<int:revision_no>")
+@require_permission("invoices.view", "orders.view")
+def invoice_revision(invoice_id, revision_no):
+    """An earlier version of an edited bill, as it was (header, customer, lines, totals)."""
+    invoice_service.get_invoice(g.business_id, invoice_id)
+    revision = invoice_service.get_revision(g.business_id, invoice_id, revision_no)
+    data = invoice_service.serialize_revision(revision, with_snapshot=True)
+    if not _with_cost():
+        for line in data["snapshot"].get("lines", []):
+            line.pop("cost_amount", None)
+            line.pop("margin", None)
+        data["snapshot"].pop("cost_total", None)
+    return ok(data)
 
 
 # --- orders / delivery --------------------------------------------------------------------

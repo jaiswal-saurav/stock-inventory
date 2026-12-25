@@ -122,7 +122,10 @@ export default {
         {
           title: 'Billing', icon: 'point_of_sale', hint: 'Limits for billing staff. A bigger discount or a changed rate needs the price-override permission and a reason.',
           fields: [
-            { key: 'max_staff_discount_percent', label: 'Max discount without override (%)', type: 'number', hint: 'Per line and for the whole bill' }
+            { key: 'max_staff_discount_percent', label: 'Max discount without override (%)', type: 'number', hint: 'Per line and for the whole bill' },
+            { key: 'bill_print_format', label: 'Bill print size', mapped: true,
+              options: [{ label: 'A4', value: 'a4' }, { label: '80 mm thermal receipt', value: 'thermal' }, { label: 'Ask each time (A4 or 80 mm)', value: 'both' }],
+              hint: 'Default when printing bills and receipts' }
           ]
         },
         {

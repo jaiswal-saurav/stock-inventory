@@ -23,7 +23,7 @@ from decimal import Decimal
 from sqlalchemy import func, literal, union_all
 
 from models import (
-    BusinessSettings, CashTransfer, CustomerPayment, CustomerRefund, DayClose, Expense, ExpenseCategory, PaymentMethod,
+    Agent, AgentPayment, BusinessSettings, CashTransfer, CustomerPayment, CustomerRefund, DayClose, Expense, ExpenseCategory, PaymentMethod,
     Supplier, SupplierLedgerEntry, SupplierPayment, Customer, db, utcnow,
 )
 from utils.http import BusinessRuleError, Conflict, NotFound, ValidationError
@@ -126,6 +126,15 @@ def movements_select(business_id):
         .join(sp, (sle.reference_type == "supplier_payment") & (sp.id == sle.reference_id)) \
         .join(Supplier, Supplier.id == sp.supplier_id) \
         .where(sle.business_id == b, sle.entry_type == "payment_reversal", _cash(sp.payment_method_id))
+    ap = AgentPayment
+    agent_pay = db.select(*cols(ap.payment_date, "agent_payment", "agent_payment", ap.id, ap.number, Agent.name,
+                                func.coalesce(ap.reference_no, literal("")), z, ap.amount, ap.created_at)) \
+        .join(Agent, Agent.id == ap.agent_id).where(ap.business_id == b, _cash(ap.payment_method_id))
+    agent_rev = db.select(*cols(ap.reversal_date, "agent_payment_reversal", "agent_payment", ap.id, ap.number,
+                                Agent.name, func.coalesce(ap.reversal_reason, literal("")), ap.amount, z,
+                                ap.reversed_at)) \
+        .join(Agent, Agent.id == ap.agent_id) \
+        .where(ap.business_id == b, ap.status == "reversed", _cash(ap.payment_method_id))
     ex = Expense
     is_income = ex.kind == "income"
     expenses = db.select(*cols(ex.entry_date, "expense", "expense", ex.id, ex.number,
@@ -149,7 +158,7 @@ def movements_select(business_id):
                                    literal("Bank"), ct.kind, db.case((deposit, ct.amount), else_=z),
                                    db.case((deposit, z), else_=ct.amount), ct.reversed_at)) \
         .where(ct.business_id == b, ct.status == "reversed")
-    return union_all(receipts, receipt_rev, refunds, sup, sup_rev, expenses, expense_rev, transfers,
+    return union_all(receipts, receipt_rev, refunds, sup, sup_rev, agent_pay, agent_rev, expenses, expense_rev, transfers,
                      transfer_rev).subquery()
 
 
